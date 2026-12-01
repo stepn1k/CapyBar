@@ -236,6 +236,32 @@ jobs:
             --latest \
             --notes-file notes.md
 
+      # Points the Homebrew cask (Casks/capybar.rb) at this release. Through the API, so
+      # nothing from the repository runs here. Casks/ is not a release path, so this
+      # commit does not start another release.
+      - name: Update the Homebrew cask
+        if: needs.build.outputs.skip != 'true'
+        run: |
+          FILE=Casks/capybar.rb
+          SHA256="$(sha256sum CapyBar.zip | cut -d' ' -f1)"
+          gh api "repos/$GH_REPO/contents/$FILE?ref=main" > cask.json
+          jq -r .content cask.json | base64 --decode > cask-old.rb
+          sed -E \
+            -e "s/^  version \"[^\"]*\"$/  version \"$VERSION\"/" \
+            -e "s/^  sha256 \"[0-9a-f]*\"$/  sha256 \"$SHA256\"/" \
+            cask-old.rb > cask-new.rb
+          grep -qx "  version \"$VERSION\"" cask-new.rb && grep -qx "  sha256 \"$SHA256\"" cask-new.rb \
+            || { echo "::error::Could not set version and sha256 in $FILE"; exit 1; }
+          if cmp -s cask-old.rb cask-new.rb; then
+            echo "$FILE already points at $VERSION"
+            exit 0
+          fi
+          gh api -X PUT "repos/$GH_REPO/contents/$FILE" \
+            -f message="Homebrew cask: CapyBar $VERSION" \
+            -f content="$(base64 -w0 cask-new.rb)" \
+            -f sha="$(jq -r .sha cask.json)" \
+            -f branch=main > /dev/null
+
       # One-time cleanup of the old rolling release; safe to remove afterwards.
       - name: Remove the legacy "latest" release
         run: |

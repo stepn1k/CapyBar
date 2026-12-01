@@ -68,6 +68,15 @@ When a VPN is on, the capybara wears a small shield. The VPN sits under the hidd
 2. Allow Accessibility when asked.
 3. Pick the apps to hide.
 
+Or install it with [Homebrew](https://brew.sh):
+
+```bash
+brew tap stepn1k/capybar https://github.com/stepn1k/CapyBar
+brew install --cask stepn1k/capybar/capybar
+```
+
+`brew upgrade --cask capybar` updates it.
+
 If CapyBar helps, a ⭐ on GitHub helps others find it.
 
 ## FAQ
@@ -111,7 +120,7 @@ It can, because CapyBar uses a private part of macOS. If that changes, CapyBar s
 <details>
 <summary><b>How do I uninstall it?</b></summary>
 
-Right-click the capybara and choose Uninstall CapyBar. It removes its settings and permission, then moves itself to the Trash. If you deleted it by hand, also run `defaults delete app.capybar.CapyBar`.
+Right-click the capybara and choose Uninstall CapyBar. It removes its settings and permission, then moves itself to the Trash. If you deleted it by hand, also run `defaults delete app.capybar.CapyBar`. Installed with Homebrew? Run `brew uninstall --cask --zap capybar`.
 </details>
 
 ## More
