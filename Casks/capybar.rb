@@ -21,8 +21,7 @@ cask "capybar" do
 
   app "CapyBar.app"
 
-  uninstall quit:       "app.capybar.CapyBar",
-            login_item: "CapyBar"
+  uninstall quit: "app.capybar.CapyBar"
 
   zap trash: [
     "~/Library/Caches/app.capybar.CapyBar",
