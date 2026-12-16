@@ -47,6 +47,7 @@ CapyBar removes the icons of the apps you choose from the menu bar. Click the ca
 - **Find an icon from the keyboard.** Set a shortcut, type a few letters, press <kbd>Return</kbd>.
 - **See your VPN.** The capybara wears a small shield while a VPN is on.
 - **Know when the mic or camera is on.** An orange or green dot shows on the capybara.
+- **Pick your own icon.** Swap the capybara for a chevron, arrow, tray or another symbol, or choose a PNG from your Mac, in settings.
 - **The clock still works.** Click it and Notification Center opens.
 
 <table>

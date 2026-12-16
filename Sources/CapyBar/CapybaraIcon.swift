@@ -1,5 +1,6 @@
 import AppKit
 import CapyBarCore
+import ImageIO
 import QuartzCore
 
 /// A capybara standing three-quarters on, drawn in code so it stays sharp at any scale.
@@ -16,54 +17,23 @@ enum CapybaraIcon {
     static let dotRadius: CGFloat = 2.1
     static let dotRing: CGFloat = 0.8
 
-    static func image(turn: CGFloat = 0, blink: CGFloat = 0, shield: Bool = false, dot: Bool = false) -> NSImage {
+    /// `glyph` replaces the capybara with another picture (a symbol or the user's PNG); the
+    /// badge and dot knockouts are drawn the same way over it.
+    static func image(
+        turn: CGFloat = 0, blink: CGFloat = 0, shield: Bool = false, dot: Bool = false, glyph: NSImage? = nil
+    ) -> NSImage {
         func point(_ x: CGFloat, _ y: CGFloat) -> NSPoint { NSPoint(x: x, y: y) }
-        func mix(_ a: CGFloat, _ b: CGFloat, _ t: CGFloat) -> CGFloat { a + (b - a) * t }
         func oval(_ x: CGFloat, _ y: CGFloat, _ rx: CGFloat, _ ry: CGFloat) -> NSBezierPath {
             NSBezierPath(ovalIn: NSRect(x: x - rx, y: y - ry, width: rx * 2, height: ry * 2))
         }
-        let t = turn
-        // The far eye, ear and nostril come into view during the second half of the turn.
-        let far = smoothstep((t - 0.35) / 0.65)
 
         let image = NSImage(size: size, flipped: true) { _ in
-            NSColor.black.setFill()
-
-            let body = NSBezierPath()
-            body.move(to: point(8.5, 3.4))
-            body.curve(to: point(10.2, 3.7), controlPoint1: point(9.3, 3.4), controlPoint2: point(9.6, 3.5))
-            body.curve(to: point(18.9, 12.2), controlPoint1: point(14.8, 4.4), controlPoint2: point(18.8, 7.4))
-            body.curve(to: point(17.2, 17), controlPoint1: point(19.0, 15.0), controlPoint2: point(18.2, 16.7))
-            body.line(to: point(14.4, 17))
-            body.curve(to: point(13.2, 15.0), controlPoint1: point(14.3, 16.0), controlPoint2: point(13.9, 15.2))
-            body.line(to: point(11.0, 14.9))
-            body.line(to: point(10.6, 17))
-            body.line(to: point(8.4, 17))
-            body.curve(to: point(7.3, 11.8), controlPoint1: point(8.5, 15.0), controlPoint2: point(8.2, 12.9))
-            body.line(to: point(7.0, 8.0))
-            body.close()
-            body.fill()
-
-            let p = zip(profileHead, frontHead).map { point(mix($0.x, $1.x, t), mix($0.y, $1.y, t)) }
-            let head = NSBezierPath()
-            head.move(to: p[0])
-            for i in stride(from: 1, to: p.count, by: 3) {
-                head.curve(to: p[i + 2], controlPoint1: p[i], controlPoint2: p[i + 1])
+            if let glyph {
+                draw(glyph)
+            } else {
+                drawCapybara(turn: turn, blink: blink)
             }
-            head.close()
-            head.fill()
-
-            let ear = mix(1.15, 1.05, t)
-            oval(mix(9.15, 8.7, t), mix(2.75, 2.9, t), ear, ear).fill()
-            oval(mix(4.6, 2.9, far), mix(4.0, 2.9, far), 1.05 * far, 1.05 * far).fill()
-
             NSGraphicsContext.current?.compositingOperation = .destinationOut
-            let eyeHeight = 0.65 * (1 - blink * 0.85)
-            oval(mix(6.65, 7.3, t), mix(5.25, 5.8, t), 0.65, eyeHeight).fill()
-            oval(mix(3.2, 4.3, far), 5.8, 0.65 * far, eyeHeight * far).fill()
-            let nostril = mix(0.45, 0.42, t)
-            oval(mix(2.35, 4.9, t), mix(6.85, 9.6, t), nostril, nostril).fill()
-            oval(mix(5.8, 6.7, far), 9.6, 0.42 * far, 0.42 * far).fill()
             if dot {
                 // A disc in the capybara's colour that shows as a ring around the coloured
                 // dot, which alone is hard to see on a light menu bar, with the shield's
@@ -100,6 +70,166 @@ enum CapybaraIcon {
         image.isTemplate = true
         image.accessibilityDescription = "CapyBar"
         return image
+    }
+
+    /// The capybara itself, with its eyes and nostrils cut out.
+    private static func drawCapybara(turn t: CGFloat, blink: CGFloat) {
+        func point(_ x: CGFloat, _ y: CGFloat) -> NSPoint { NSPoint(x: x, y: y) }
+        func mix(_ a: CGFloat, _ b: CGFloat, _ t: CGFloat) -> CGFloat { a + (b - a) * t }
+        func oval(_ x: CGFloat, _ y: CGFloat, _ rx: CGFloat, _ ry: CGFloat) -> NSBezierPath {
+            NSBezierPath(ovalIn: NSRect(x: x - rx, y: y - ry, width: rx * 2, height: ry * 2))
+        }
+        // The far eye, ear and nostril come into view during the second half of the turn.
+        let far = smoothstep((t - 0.35) / 0.65)
+
+        NSColor.black.setFill()
+
+        let body = NSBezierPath()
+        body.move(to: point(8.5, 3.4))
+        body.curve(to: point(10.2, 3.7), controlPoint1: point(9.3, 3.4), controlPoint2: point(9.6, 3.5))
+        body.curve(to: point(18.9, 12.2), controlPoint1: point(14.8, 4.4), controlPoint2: point(18.8, 7.4))
+        body.curve(to: point(17.2, 17), controlPoint1: point(19.0, 15.0), controlPoint2: point(18.2, 16.7))
+        body.line(to: point(14.4, 17))
+        body.curve(to: point(13.2, 15.0), controlPoint1: point(14.3, 16.0), controlPoint2: point(13.9, 15.2))
+        body.line(to: point(11.0, 14.9))
+        body.line(to: point(10.6, 17))
+        body.line(to: point(8.4, 17))
+        body.curve(to: point(7.3, 11.8), controlPoint1: point(8.5, 15.0), controlPoint2: point(8.2, 12.9))
+        body.line(to: point(7.0, 8.0))
+        body.close()
+        body.fill()
+
+        let p = zip(profileHead, frontHead).map { point(mix($0.x, $1.x, t), mix($0.y, $1.y, t)) }
+        let head = NSBezierPath()
+        head.move(to: p[0])
+        for i in stride(from: 1, to: p.count, by: 3) {
+            head.curve(to: p[i + 2], controlPoint1: p[i], controlPoint2: p[i + 1])
+        }
+        head.close()
+        head.fill()
+
+        let ear = mix(1.15, 1.05, t)
+        oval(mix(9.15, 8.7, t), mix(2.75, 2.9, t), ear, ear).fill()
+        oval(mix(4.6, 2.9, far), mix(4.0, 2.9, far), 1.05 * far, 1.05 * far).fill()
+
+        NSGraphicsContext.current?.compositingOperation = .destinationOut
+        let eyeHeight = 0.65 * (1 - blink * 0.85)
+        oval(mix(6.65, 7.3, t), mix(5.25, 5.8, t), 0.65, eyeHeight).fill()
+        oval(mix(3.2, 4.3, far), 5.8, 0.65 * far, eyeHeight * far).fill()
+        let nostril = mix(0.45, 0.42, t)
+        oval(mix(2.35, 4.9, t), mix(6.85, 9.6, t), nostril, nostril).fill()
+        oval(mix(5.8, 6.7, far), 9.6, 0.42 * far, 0.42 * far).fill()
+    }
+
+    /// Fits `glyph` into the canvas, keeping its aspect, as a black silhouette: the menu
+    /// bar tints it like every other icon.
+    private static func draw(_ glyph: NSImage) {
+        let scale = min(size.width / glyph.size.width, size.height / glyph.size.height)
+        let fitted = NSSize(width: glyph.size.width * scale, height: glyph.size.height * scale)
+        let rect = NSRect(
+            x: (size.width - fitted.width) / 2, y: (size.height - fitted.height) / 2,
+            width: fitted.width, height: fitted.height)
+        glyph.draw(in: rect, from: .zero, operation: .sourceOver, fraction: 1, respectFlipped: true, hints: nil)
+        NSColor.black.setFill()
+        NSRect(origin: .zero, size: size).fill(using: .sourceIn)
+    }
+
+    /// The picture for a choice, or nil for the capybara. A custom icon that is missing or
+    /// won't decode also gives nil: the menu bar item must never end up blank.
+    static func glyph(for icon: MenuBarIcon, customPNG: Data?) -> NSImage? {
+        if let name = icon.symbolName {
+            return NSImage(systemSymbolName: name, accessibilityDescription: nil)?
+                .withSymbolConfiguration(.init(pointSize: 14, weight: .regular))
+        }
+        guard icon == .custom, let customPNG else { return nil }
+        if let cached = keyedCache, cached.png == customPNG { return cached.image }
+        guard let image = keyedImage(from: customPNG) else { return nil }
+        keyedCache = (customPNG, image)  // decoded once per change, not per redraw
+        return image
+    }
+
+    nonisolated(unsafe) private static var keyedCache: (png: Data, image: NSImage)?
+
+    /// The stored PNG as a silhouette. A PNG stored before background keying existed is keyed
+    /// here; a keyed one has real transparency, so `templateAlpha` leaves it alone.
+    private static func keyedImage(from png: Data) -> NSImage? {
+        guard let image = NSImage(data: png), image.size.width > 0, image.size.height > 0 else { return nil }
+        guard let source = CGImageSourceCreateWithData(png as CFData, nil),
+            let cg = CGImageSourceCreateImageAtIndex(source, 0, nil),
+            var (rep, pixels) = rgbaPixels(of: cg)
+        else { return image }
+        MenuBarIcon.templateAlpha(width: cg.width, height: cg.height, rgba: &pixels)
+        pixels.withUnsafeBytes {
+            rep.bitmapData!.update(from: $0.bindMemory(to: UInt8.self).baseAddress!, count: $0.count)
+        }
+        let keyed = NSImage(size: image.size)
+        keyed.addRepresentation(rep)
+        return keyed
+    }
+
+    struct IconProblem: Error { let reason: String }
+
+    /// A picked file as the PNG to store: 36 px tall (the 18 pt slot at 2x) and at most 144 px
+    /// wide, so it stays a few KB. Throws why it can't be used. The pixel size is read before
+    /// anything is decoded and only a thumbnail is decoded, so a huge image costs nothing.
+    static func customIconPNG(from url: URL) throws -> Data {
+        let values = try? url.resourceValues(forKeys: [.isRegularFileKey, .fileSizeKey])
+        guard values?.isRegularFile == true, (values?.fileSize ?? .max) <= 8 * 1024 * 1024,
+            let source = CGImageSourceCreateWithURL(url as CFURL, nil),
+            CGImageSourceGetCount(source) > 0,
+            let info = CGImageSourceCopyPropertiesAtIndex(source, 0, nil) as? [CFString: Any],
+            let w = info[kCGImagePropertyPixelWidth] as? Int, let h = info[kCGImagePropertyPixelHeight] as? Int,
+            w > 0, h > 0, w * h <= 100_000_000,
+            let thumb = CGImageSourceCreateThumbnailAtIndex(
+                source, 0,
+                [
+                    kCGImageSourceCreateThumbnailFromImageAlways: true,
+                    kCGImageSourceCreateThumbnailWithTransform: true,
+                    kCGImageSourceThumbnailMaxPixelSize: 144,
+                ] as CFDictionary)
+        else { throw IconProblem(reason: "it can’t be read as an image") }
+        let scale = min(36 / CGFloat(thumb.height), 144 / CGFloat(thumb.width))
+        let width = max(1, Int((CGFloat(thumb.width) * scale).rounded()))
+        let height = max(1, Int((CGFloat(thumb.height) * scale).rounded()))
+        guard var (out, pixels) = rgbaPixels(of: thumb, width: width, height: height) else {
+            throw IconProblem(reason: "it can’t be read as an image")
+        }
+        // A shape on a solid background becomes a silhouette before it is checked and stored.
+        MenuBarIcon.templateAlpha(width: width, height: height, rgba: &pixels)
+        if let reason = MenuBarIcon.customProblem(width: width, height: height, rgba: pixels) {
+            throw IconProblem(reason: reason)
+        }
+        pixels.withUnsafeBytes {
+            out.bitmapData!.update(from: $0.bindMemory(to: UInt8.self).baseAddress!, count: $0.count)
+        }
+        // Stored at 2x: 72 dpi pixels would make it 36 pt tall.
+        out.size = NSSize(width: CGFloat(width) / 2, height: CGFloat(height) / 2)
+        guard let png = out.representation(using: .png, properties: [:]) else {
+            throw IconProblem(reason: "it can’t be read as an image")
+        }
+        return png
+    }
+
+    /// The image drawn into a fresh RGBA bitmap, with its pixels packed (rows can be padded).
+    /// The rows are exactly `width * 4` bytes, so pixels can be written straight back.
+    private static func rgbaPixels(
+        of image: CGImage, width: Int? = nil, height: Int? = nil
+    ) -> (NSBitmapImageRep, [UInt8])? {
+        let width = width ?? image.width
+        let height = height ?? image.height
+        guard
+            let out = NSBitmapImageRep(
+                bitmapDataPlanes: nil, pixelsWide: width, pixelsHigh: height, bitsPerSample: 8,
+                samplesPerPixel: 4, hasAlpha: true, isPlanar: false, colorSpaceName: .deviceRGB,
+                bytesPerRow: width * 4, bitsPerPixel: 32),
+            out.bytesPerRow == width * 4, let context = NSGraphicsContext(bitmapImageRep: out)
+        else { return nil }
+        NSGraphicsContext.saveGraphicsState()
+        NSGraphicsContext.current = context
+        context.imageInterpolation = .high
+        context.cgContext.draw(image, in: CGRect(x: 0, y: 0, width: width, height: height))
+        NSGraphicsContext.restoreGraphicsState()
+        return (out, Array(UnsafeBufferPointer(start: out.bitmapData!, count: width * height * 4)))
     }
 
     /// Top-trailing, on the capybara's back and inside its 20 pt canvas, clear of the head in
@@ -167,6 +297,20 @@ final class CapybaraIconAnimator {
         }
     }
 
+    /// Another icon in place of the capybara, nil for the capybara. Decoded once by whoever
+    /// sets it, not per frame; it never turns or blinks.
+    var glyph: NSImage? {
+        didSet {
+            guard glyph !== oldValue else { return }
+            // Back to the capybara standing in profile, whatever the turn was when it left.
+            timer?.invalidate()
+            timer = nil
+            facing = false
+            turn = 0
+            redraw()
+        }
+    }
+
     /// The microphone or camera dot, shown while an app uses one.
     var dot: CaptureStatus.Dot? {
         didSet {
@@ -189,7 +333,7 @@ final class CapybaraIconAnimator {
 
     init(button: NSStatusBarButton) {
         self.button = button
-        button.image = CapybaraIcon.image(shield: shield)
+        button.image = CapybaraIcon.image()
         // The image stays centred when the menu bar resizes the button; the dot follows it.
         button.postsFrameChangedNotifications = true
         frameObserver = NotificationCenter.default.addObserver(
@@ -205,7 +349,7 @@ final class CapybaraIconAnimator {
     }
 
     func face(_ facing: Bool) {
-        guard facing != self.facing else { return }
+        guard glyph == nil, facing != self.facing else { return }
         self.facing = facing
         if NSWorkspace.shared.accessibilityDisplayShouldReduceMotion {
             stop()
@@ -239,14 +383,14 @@ final class CapybaraIconAnimator {
         if finished {
             stop()
         } else {
-            button?.image = CapybaraIcon.image(turn: turn, blink: blink, shield: shield, dot: dot != nil)
+            button?.image = CapybaraIcon.image(turn: turn, blink: blink, shield: shield, dot: dot != nil, glyph: glyph)
         }
     }
 
     /// Draws the icon as it stands now; a running animation does it on its next frame.
     private func redraw() {
         guard timer == nil else { return }
-        button?.image = CapybaraIcon.image(turn: turn, shield: shield, dot: dot != nil)
+        button?.image = CapybaraIcon.image(turn: turn, shield: shield, dot: dot != nil, glyph: glyph)
     }
 
     /// The dot is a view over the button, so the capybara stays a template image that
@@ -284,7 +428,7 @@ final class CapybaraIconAnimator {
         timer?.invalidate()
         timer = nil
         turn = facing ? 1 : 0
-        button?.image = CapybaraIcon.image(turn: turn, shield: shield, dot: dot != nil)
+        button?.image = CapybaraIcon.image(turn: turn, shield: shield, dot: dot != nil, glyph: glyph)
     }
 
     /// Overshoots a little and settles back, so the turn has some life.

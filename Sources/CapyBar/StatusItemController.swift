@@ -75,6 +75,8 @@ final class StatusItemController: NSObject, NSPopoverDelegate {
         controller.onHotkeyChange = { [weak self] in self?.updateToolTip() }
         controller.onVPNChange = { [weak self] in self?.statusChanged() }
         controller.onCaptureChange = { [weak self] in self?.statusChanged() }
+        controller.onIconChange = { [weak self] in self?.iconChanged() }
+        iconChanged()
         statusChanged()
         connectSearchField()
 
@@ -241,6 +243,10 @@ final class StatusItemController: NSObject, NSPopoverDelegate {
         if let vpn = controller.vpn, vpn.isConnected { lines.append("\(vpn.name) connected") }
         if let line = controller.capture.statusLine { lines.append(line) }
         return lines
+    }
+
+    private func iconChanged() {
+        icon?.glyph = CapybaraIcon.glyph(for: controller.menuBarIcon, customPNG: controller.customIconPNG)
     }
 
     /// The shield while a VPN is connected, the dot while the microphone or camera is in use.

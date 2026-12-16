@@ -126,6 +126,50 @@ final class CubbyController {
         }
     }
 
+    /// What the menu bar item looks like; the status item redraws through `onIconChange`.
+    private(set) var menuBarIcon: MenuBarIcon
+    private(set) var customIconPNG: Data?
+    /// Bumped when a choice didn't take, so the settings picker redraws from `menuBarIcon`.
+    private(set) var iconPickerRevision = 0
+    @ObservationIgnored var onIconChange: (() -> Void)?
+
+    /// Choosing Custom with no icon yet asks for a PNG first, so the choice never ends
+    /// up showing nothing but the capybara.
+    func chooseMenuBarIcon(_ icon: MenuBarIcon) {
+        if icon == .custom, customIconPNG == nil {
+            chooseCustomIcon()
+            iconPickerRevision += 1  // a cancelled pick must put the picker back
+            return
+        }
+        menuBarIcon = icon
+        prefs.menuBarIcon = icon
+        onIconChange?()
+    }
+
+    func chooseCustomIcon() {
+        let panel = NSOpenPanel()
+        panel.allowedContentTypes = [.png]
+        panel.allowsMultipleSelection = false
+        panel.message = "Choose a PNG for the menu bar icon"
+        guard panel.runModal() == .OK, let url = panel.url else { return }
+        let png: Data
+        do {
+            png = try CapybaraIcon.customIconPNG(from: url)
+        } catch let problem as CapybaraIcon.IconProblem {
+            NSSound.beep()
+            let alert = NSAlert()
+            alert.messageText = "This PNG can’t be used as a menu bar icon"
+            alert.informativeText = "The icon stays as it was, because \(problem.reason)."
+            alert.runModal()
+            iconPickerRevision += 1
+            return
+        } catch { return }
+        prefs.customIconPNG = png
+        customIconPNG = prefs.customIconPNG
+        guard customIconPNG != nil else { return }
+        chooseMenuBarIcon(.custom)
+    }
+
     /// The VPN to show; nil when none is set up or showing it is off.
     private(set) var vpn: VPNStatus?
     /// Called when `vpn` changes, so the status item can redraw the capybara.
@@ -497,6 +541,8 @@ final class CubbyController {
         showsNotRunningApps = prefs.showsNotRunningApps
         showsVPNStatus = prefs.showsVPNStatus
         hotkey = prefs.hotkey
+        menuBarIcon = prefs.menuBarIcon
+        customIconPNG = prefs.customIconPNG
         ownID = Bundle.main.bundleIdentifier ?? ""
         installProblem = Self.findInstallProblem(bundleID: ownID)
     }

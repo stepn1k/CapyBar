@@ -71,7 +71,9 @@ struct SettingsSection: View {
             SwitchRow("Keep apps that aren’t running", isOn: $controller.showsNotRunningApps)
                 .keyboardFocus(controller.isFocused(.showsNotRunningApps))
                 .help("Keep hidden apps that aren’t running in this panel, greyed out; click one to open it")
-            CardDivider(isHidden: controller.isFocused(.showsNotRunningApps) || controller.isFocused(.openAtLogin))
+            CardDivider(isHidden: controller.isFocused(.showsNotRunningApps))
+            iconRow
+            CardDivider(isHidden: controller.isFocused(.openAtLogin))
             SwitchRow("Open at login", isOn: openAtLogin)
                 .keyboardFocus(controller.isFocused(.openAtLogin))
                 .disabled(!controller.canHide)
@@ -93,6 +95,30 @@ struct SettingsSection: View {
         }
     }
 
+    /// Mouse only: the keyboard rows (`OptionRow`) are switches and buttons.
+    private var iconRow: some View {
+        HStack(spacing: 8) {
+            Text("Menu bar icon")
+            Spacer(minLength: 8)
+            if controller.menuBarIcon == .custom {
+                Button("Choose…") { controller.chooseCustomIcon() }
+            }
+            Picker(
+                "Menu bar icon",
+                selection: Binding(get: { controller.menuBarIcon }, set: { controller.chooseMenuBarIcon($0) })
+            ) {
+                ForEach(MenuBarIcon.allCases, id: \.self) { icon in
+                    Text(icon == .custom ? "Custom…" : icon.title).tag(icon)
+                }
+            }
+            .labelsHidden()
+            .fixedSize()
+            .id(controller.iconPickerRevision)
+        }
+        .frame(minHeight: SettingsMetrics.rowHeight)
+        .help("What CapyBar looks like in the menu bar. Custom takes a PNG from your Mac; it is kept inside CapyBar.")
+    }
+
     /// One of `OptionRow.tiles`.
     @ViewBuilder
     private func tile(_ row: CubbyController.OptionRow) -> some View {
@@ -104,7 +130,7 @@ struct SettingsSection: View {
             OptionTile("VPN status", symbol: "checkmark.shield", isOn: $controller.showsVPNStatus)
                 .help(
                     """
-                    Add a shield to the capybara while a VPN is connected, and a row under the \
+                    Add a shield to the CapyBar icon while a VPN is connected, and a row under the \
                     icons that opens the VPN app’s menu. CapyBar reads this from macOS; nothing is sent.
                     """)
         case .checksForUpdates:
@@ -305,7 +331,7 @@ private struct TipsButton: View {
                 }
                 group("Right-click") {
                     tip("An app icon", "Same as in the menu bar")
-                    tip("The capybara", "Show All Icons and more")
+                    tip("The CapyBar icon", "Show All Icons and more")
                 }
                 VStack(alignment: .leading, spacing: 4) {
                     note("Return or Space presses. Tab finishes the name you’re typing, then jumps to the next part.")

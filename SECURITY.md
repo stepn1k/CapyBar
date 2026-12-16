@@ -8,7 +8,7 @@
 - **No network by default.** No analytics or accounts. The only request CapyBar ever makes is the update check: when you choose Check for Updates or turn on automatic checks, it downloads `version.json` from the latest GitHub release over HTTPS, without cookies.
 - **Microphone and camera use, read locally.** To show the dot on the capybara and the row in the panel, CapyBar asks Core Audio and Core Media IO whether any app is using a microphone or camera. It never opens one itself, so it needs no permission for them and can't hear or see anything. Nothing from it is stored or sent.
 - **Network state, read locally.** To show VPN status, CapyBar reads which VPNs are set up and whether one is connected from macOS's System Configuration. Nothing from it is stored or sent.
-- **Stored data.** Only the apps it has seen, which of them are hidden, their order and a few settings, in `UserDefaults` (`app.capybar.CapyBar`). *Open at login* is a standard login item.
+- **Stored data.** Only the apps it has seen, which of them are hidden, their order, a few settings and, if you pick your own menu bar icon, that PNG (shrunk to a few KB; the file itself is never kept or watched), in `UserDefaults` (`app.capybar.CapyBar`). *Open at login* is a standard login item.
 
 Releases are built by GitHub Actions from the tagged commit, with a build provenance attestation. To check a download: `gh attestation verify CapyBar.zip -R stepn1k/CapyBar`. From 0.6 the app is signed with a Developer ID (team `JWZV3K7K8X`) and notarized by Apple: `spctl --assess --verbose=2 /Applications/CapyBar.app`. The signing keys are GitHub secrets that only the release job on `main` can read.
 
