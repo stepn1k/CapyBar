@@ -29,14 +29,7 @@ func withTestDefaults(_ body: (UserDefaults, Preferences) -> Void) {
     let suite = "app.capybar.tests.\(UUID().uuidString)"
     guard let defaults = UserDefaults(suiteName: suite) else { return check(false, "test defaults suite") }
     defer { defaults.removePersistentDomain(forName: suite) }
-    body(defaults, Preferences(defaults: defaults))
-}
-
-@MainActor
-func wait(_ duration: Duration) async {
-    try? await Task.sleep(for: duration)
-    // Let the main-actor task woken by the timeout run before checking.
-    await Task.yield()
+    body(defaults, Preferences(defaults: defaults, domain: suite))
 }
 
 /// A `OneShotScheduler` whose time moves only when the test says so.
@@ -58,9 +51,6 @@ final class ManualClock: OneShotScheduler {
         entries.append(Entry(id: id, due: now + delay, action: action))
         return ScheduledAction { [weak self] in self?.entries.removeAll { $0.id == id } }
     }
-
-    /// Actions still waiting.
-    var waiting: Int { entries.count }
 
     /// Moves time forward and runs what comes due, earliest first (equal times in the
     /// order scheduled), including actions scheduled by those it runs.

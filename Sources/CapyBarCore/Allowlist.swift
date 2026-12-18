@@ -1,57 +1,15 @@
 import Foundation
 
-/// The single place that decides which apps may draw their menu bar icons.
-///
-/// MenuBarAgent draws only the bundle identifiers we list, so "hide X" means
-/// "list every running app except X".
+/// The single place that decides which apps CapyBar switches off in macOS's own
+/// "Allow in the Menu Bar" list, and which apps go into the cubby.
 public enum Allowlist {
 
-    /// The list is deliberately monotonic: it contains every app ever seen (`known`), not
-    /// just the running ones, so apps quitting and relaunching never change it. Every
-    /// change makes MenuBarAgent re-lay out the whole menu bar with an animation, so the
-    /// list may only change when the user hides or shows something, or a never-seen app
-    /// appears. The one exception is `roomFor`, which the user's own click asks for.
-    ///
-    /// - Parameters:
-    ///   - running: bundle IDs of running apps that can own status items. An app missing
-    ///     from both `running` and `known` disappears from the menu bar.
-    ///   - known: every app seen before.
-    ///   - hidden: apps the user put into the cubby.
-    ///   - revealed: hidden apps shown temporarily (while their menu is open).
-    ///   - roomFor: a revealed app whose icon did not fit. While its menu is open, only it,
-    ///     CapyBar and Apple's own items keep their icons, so macOS has room to draw it.
-    ///   - ownBundleID: CapyBar's own bundle ID — always allowed, or the user loses the way back.
-    public static func compute(
-        running: Set<String>,
-        known: Set<String> = [],
-        hidden: Set<String>,
-        revealed: Set<String> = [],
-        roomFor: String? = nil,
-        ownBundleID own: String
-    ) -> Set<String> {
-        if let roomFor {
-            return running.union(known).filter(isAppleProcess).union([roomFor, own])
-        }
-        return running.union(known)
-            .subtracting(hidden)
-            .union(revealed)
-            .union([own])
-    }
-
-    /// When nothing running is hidden we hold no assertion, which avoids its side effects
-    /// (for example Notification Center not opening while a restriction is active).
-    public static func needsRestriction(
-        running: Set<String>,
-        hidden: Set<String>,
-        revealed: Set<String> = [],
-        roomFor: String? = nil,
-        ownBundleID own: String
-    ) -> Bool {
-        if let roomFor {
-            // Making room hides apps that are not hidden, so any other third-party app counts.
-            return running.contains { $0 != roomFor && $0 != own && !isAppleProcess($0) }
-        }
-        return !running.intersection(hidden).subtracting(revealed).subtracting([own]).isEmpty
+    /// Apps whose "Allow in the Menu Bar" switch CapyBar wants off: the hidden ones, except
+    /// those revealed for a click, CapyBar itself and Apple's own processes. It does not
+    /// depend on what runs: a hidden app that is not running stays switched off, so its icon
+    /// never flashes when it starts.
+    public static func switchedOff(hidden: Set<String>, revealed: Set<String>, ownBundleID own: String) -> Set<String> {
+        hidden.subtracting(revealed).subtracting([own]).filter { !isAppleProcess($0) }
     }
 
     /// Apps seen for the first time go into the cubby when `hideNewApps` is on —
@@ -63,20 +21,37 @@ public enum Allowlist {
         return !isAppleProcess(bundleID)
     }
 
+    /// Settings rows and their panel icons have the same rank. Before 0.11 the saved
+    /// order could name just the helper. Use the first such position until the user
+    /// moves the row and saves a position for the outer app itself.
+    public static func appRanks(order: [String], rows: [String: String]) -> [String: Int] {
+        var ranks = Dictionary(order.enumerated().map { ($1, $0) }, uniquingKeysWith: { first, _ in first })
+        for (index, id) in order.enumerated() {
+            if let row = rows[id], ranks[row] == nil { ranks[row] = index }
+        }
+        for (id, row) in rows where id != row { ranks[id] = ranks[row] }
+        return ranks
+    }
+
     /// A hidden app that runs but whose icons the scan did not find still gets a place in
     /// the cubby: after a restart, apps that open at login after CapyBar create their
     /// status items while already hidden, and those publish no Accessibility element
     /// until they are drawn once. Apps that turned out to have no icon at all
-    /// (`iconless`) are left out.
+    /// (`iconless`) are left out, and so is an app whose row (`rows`, one per switch) already
+    /// has an icon: Docker's icon is drawn by its helper, Docker Desktop, not by Docker.
     public static func needsUnscannedEntry(
         bundleID: String,
         scanned: Set<String>,
         hidden: Set<String>,
         iconless: Set<String>,
-        ownBundleID own: String
+        ownBundleID own: String,
+        rows: [String: String] = [:]
     ) -> Bool {
-        hidden.contains(bundleID) && !scanned.contains(bundleID) && !iconless.contains(bundleID)
-            && bundleID != own && !isAppleProcess(bundleID)
+        guard hidden.contains(bundleID), !scanned.contains(bundleID), !iconless.contains(bundleID),
+            bundleID != own, !isAppleProcess(bundleID)
+        else { return false }
+        let row = rows[bundleID] ?? bundleID
+        return !scanned.contains { (rows[$0] ?? $0) == row }
     }
 
     /// Why a revealed app showed no status item in Accessibility.
@@ -97,31 +72,9 @@ public enum Allowlist {
         return isDockApp ? .none : .notFound
     }
 
-    /// Whether to try once more with every other icon hidden (`roomFor`) after a revealed
-    /// app's icon was folded behind the overflow arrow. Only once per click.
-    public static func makesRoom(for missing: MissingIcon, madeRoom: Bool) -> Bool {
-        missing == .folded && !madeRoom
-    }
-
-    /// The same after a press found its item not drawn. An app outside /Applications is
-    /// never drawn by MenuBarAgent, so making room would not help it.
-    public static func makesRoom(
-        after outcome: PressOutcome, isSameApp: Bool, isResolvedCopy: Bool, madeRoom: Bool
-    ) -> Bool {
-        outcome == .notDrawn && isSameApp && isResolvedCopy && !madeRoom
-    }
-
     /// Apple's own processes (MenuBarAgent, the input menu and the like). Their menu bar
-    /// items are managed by macOS itself, so CapyBar neither lists nor hides them.
+    /// items are managed by macOS itself, so CapyBar never switches them.
     public static func isAppleProcess(_ bundleID: String) -> Bool {
         bundleID.hasPrefix("com.apple.")
     }
-}
-
-/// System items are passed to MenuBarAgent as small integers
-/// (battery 0, Bluetooth 1, clock 2, displays 3, keyboard 4, sound 5, Wi-Fi 6,
-/// screen mirroring 7, Control Center 8 on macOS 27.2). CapyBar never hides them, so it
-/// allows the whole range; values the system does not know are ignored by it.
-enum SystemItems {
-    static let allowAll: [NSNumber] = (0...255).map { NSNumber(value: $0) }
 }

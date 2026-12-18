@@ -15,6 +15,29 @@ public enum PressOutcome: Sendable, Equatable {
     case noResponse
 }
 
+/// How a press on a hidden item, where it is, ended (`ItemPresser.pressInPlace`).
+public enum InPlaceOutcome: Sendable, Equatable {
+    /// Its menu, popover or window showed (and has been closed again), or an NSMenu was
+    /// tracked while the press blocked.
+    case opened
+    /// Nothing showed: the item needs to be drawn first (a popover never drawn since its app
+    /// started, a SwiftUI window-style item that ignores AXPress).
+    case nothingShown
+    /// The pid no longer belongs to the item's app.
+    case gone
+    /// The press blocked and failed: the app hangs. Not pressed again.
+    case noResponse
+}
+
+/// What showed after a press on a hidden item.
+package enum ShownAfterPress: Equatable, Sendable {
+    /// New windows of the app that hang from a menu bar.
+    case windows(Set<CGWindowID>)
+    /// The app came to the front (it opened a window of its own).
+    case activated
+    case nothing
+}
+
 /// A revealed item as found in the menu bar: where it is, plus the system handle needed
 /// to press it (nil in tests).
 package struct DrawnItem {
@@ -48,6 +71,15 @@ package protocol PressEnvironment: AnyObject {
     /// `secondary` is a right click.
     func click(at point: CGPoint, secondary: Bool) -> Bool
     func waitUntilClosed(_ windows: Set<CGWindowID>, pid: pid_t)
+    /// AXPress on the item's element without requiring it to be drawn (a switched-off item
+    /// keeps its element in the app's own `AXExtrasMenuBar`).
+    func pressInPlace(_ item: MenuBarItem) -> (success: Bool, elapsed: TimeInterval)
+    func isFrontmost(_ pid: pid_t) -> Bool
+    /// Waits up to `timeout` for new windows of `pid` that hang from a menu bar
+    /// (`MenuBarGeometry.isShownWindow`), or for the app to come to the front.
+    func shownAfterPress(
+        _ pid: pid_t, excluding: Set<CGWindowID>, wasFrontmost: Bool, timeout: TimeInterval
+    ) -> ShownAfterPress
 }
 
 /// Counts reads of a revealing item's frame. It has settled once the same drawn frame
@@ -84,7 +116,8 @@ package struct FrameSettle {
 /// hit-test that the element under the point is the item itself.
 public final class ItemPresser: Sendable {
 
-    static let drawTimeout: TimeInterval = 1.5
+    /// Covers MenuBarAgent applying a list change (about 1 s) before the item is drawn.
+    static let drawTimeout: TimeInterval = 2.5
     /// Reads that must repeat the previous frame: two repeats, so three equal reads in
     /// a row, mean the reveal animation has settled.
     static let equalRepeatsNeeded = 2
@@ -127,7 +160,42 @@ public final class ItemPresser: Sendable {
         }
     }
 
+    /// Presses a hidden item where it is, without drawing it: a switched-off app still
+    /// exposes its item, and AXPress opens its real menu or popover where it was last drawn.
+    /// The menu bars are read on the main thread, the press runs on the press queue.
+    @MainActor
+    public func pressInPlace(
+        _ item: MenuBarItem, completion: @escaping @MainActor @Sendable (InPlaceOutcome) -> Void
+    ) {
+        let menuBars = MenuBarGeometry.menuBarFrames()
+        queue.async {
+            let outcome = Self.runInPlace(item, env: SystemPressEnvironment(menuBars: menuBars))
+            Task { @MainActor in completion(outcome) }
+        }
+    }
+
     // MARK: - Decision logic (on `queue`)
+
+    /// One press, never two: a second press would close what the first opened.
+    package static func runInPlace(_ item: MenuBarItem, env: any PressEnvironment) -> InPlaceOutcome {
+        guard env.isSameApp(item) else { return .gone }
+        let before = env.windowSnapshot(item.pid)
+        let wasFrontmost = env.isFrontmost(item.pid)
+        let (success, elapsed) = env.pressInPlace(item)
+        // A press that blocked tracked an NSMenu (closed by now) or hit a hung app.
+        let blocked = elapsed >= menuTrackingThreshold
+        let timeout = blocked ? quickLook : (success ? openTimeout : 0)
+        switch env.shownAfterPress(item.pid, excluding: before, wasFrontmost: wasFrontmost, timeout: timeout) {
+        case .windows(let windows):
+            env.waitUntilClosed(windows, pid: item.pid)
+            return .opened
+        case .activated:
+            return .opened
+        case .nothing:
+            if blocked { return success ? .opened : .noResponse }
+            return .nothingShown
+        }
+    }
 
     package static func run(
         _ item: MenuBarItem, preferred: PressMethod, secondary: Bool = false, env: any PressEnvironment
@@ -200,16 +268,15 @@ public final class ItemPresser: Sendable {
     /// says and that frame is stable for three reads in a row (the reveal animates it
     /// into place).
     ///
-    /// The frame alone proves nothing: a hidden item keeps the frame it last had in the
-    /// bar. Pressing it before MenuBarAgent draws it again makes MenuBarAgent log
-    /// "Selection requested for unknown item" and stay in menu tracking, which keeps the
-    /// menu bar on screen in full screen until MenuBarAgent restarts.
+    /// A hidden item can keep its old frame while a neighbour occupies that spot.
+    /// After switching the app back on, verify the item at the point before pressing.
+    /// `pressInPlace` uses the app's AX element directly and never clicks that point.
     ///
     /// The hit test waits until MenuBarAgent lists the app again: before that the front
     /// app's own menu bar answers at the old spot, and a hung front app would hold the
     /// hit test for the global Accessibility timeout (6 s) on every read. It is asked only
     /// until the first yes: listing walks all of MenuBarAgent's elements (about 15 ms, up
-    /// to `MenuBarScanner.slotBudget` while it applies an allowlist), and a listed app
+    /// to `MenuBarScanner.slotBudget` while it lays the bar out), and a listed app
     /// stays listed for the rest of the wait.
     static func waitUntilDrawn(_ item: MenuBarItem) -> DrawnItem? {
         let deadline = Date().addingTimeInterval(drawTimeout)
@@ -360,6 +427,8 @@ public final class ItemPresser: Sendable {
         let id: CGWindowID
         let layer: Int
         let bounds: CGRect
+        var alpha: Double = 1
+        var isOnScreen = true
     }
 
     static func windowIDs(of pid: pid_t) -> Set<CGWindowID> {
@@ -371,7 +440,17 @@ public final class ItemPresser: Sendable {
     }
 
     static func onScreenWindows() -> [WindowInfo] {
-        guard let list = CGWindowListCopyWindowInfo([.optionOnScreenOnly], kCGNullWindowID) as? [[String: Any]]
+        listWindows([.optionOnScreenOnly])
+    }
+
+    /// Every window, on screen or not, with opacity: a menu on an external main display is
+    /// listed off screen inside a larger on-screen window (`MenuBarGeometry.shownFrame`).
+    static func allWindows(of pid: pid_t) -> [WindowInfo] {
+        listWindows([.optionAll]).filter { $0.pid == pid }
+    }
+
+    private static func listWindows(_ options: CGWindowListOption) -> [WindowInfo] {
+        guard let list = CGWindowListCopyWindowInfo(options, kCGNullWindowID) as? [[String: Any]]
         else { return [] }
         return list.compactMap { info in
             // Keys every window record has; a record without them is skipped.
@@ -381,8 +460,37 @@ public final class ItemPresser: Sendable {
                 let bounds = (info[kCGWindowBounds as String] as? NSDictionary)
                     .flatMap({ CGRect(dictionaryRepresentation: $0 as CFDictionary) })
             else { return nil }
-            return WindowInfo(pid: pid, id: id, layer: layer, bounds: bounds)
+            return WindowInfo(
+                pid: pid, id: id, layer: layer, bounds: bounds,
+                alpha: info[kCGWindowAlpha as String] as? Double ?? 1,
+                isOnScreen: info[kCGWindowIsOnscreen as String] as? Bool ?? false)
         }
+    }
+
+    /// New windows of `pid` that show what a press on its hidden item opened, or the app
+    /// coming to the front. Polls only while waiting for this one press.
+    static func waitForShownWindows(
+        of pid: pid_t, excluding before: Set<CGWindowID>, menuBars: [CGRect], wasFrontmost: Bool,
+        timeout: TimeInterval
+    ) -> ShownAfterPress {
+        let deadline = Date().addingTimeInterval(timeout)
+        while true {
+            let windows = allWindows(of: pid)
+            let shown = windows.filter { window in
+                guard window.isOnScreen, !before.contains(window.id) else { return false }
+                let offScreen = windows.filter { !$0.isOnScreen && $0.layer == window.layer }.map(\.bounds)
+                let frame = MenuBarGeometry.shownFrame(window.bounds, offScreen: offScreen)
+                return MenuBarGeometry.isShownWindow(frame, alpha: window.alpha, menuBars: menuBars)
+            }
+            if !shown.isEmpty { return .windows(Set(shown.map(\.id))) }
+            if !wasFrontmost, isFrontmost(pid) { return .activated }
+            if Date() >= deadline { return .nothing }
+            Thread.sleep(forTimeInterval: drawPollInterval)
+        }
+    }
+
+    static func isFrontmost(_ pid: pid_t) -> Bool {
+        NSRunningApplication(processIdentifier: pid)?.isActive ?? false
     }
 
     /// New windows of the item's app that look like its menu or popover: above the normal
@@ -457,6 +565,13 @@ public final class ItemPresser: Sendable {
 }
 
 final class SystemPressEnvironment: PressEnvironment {
+    /// Menu bar frames read on the main thread before the press (for `pressInPlace`).
+    private let menuBars: [CGRect]
+
+    init(menuBars: [CGRect] = []) {
+        self.menuBars = menuBars
+    }
+
     func isSameApp(_ item: MenuBarItem) -> Bool { ItemPresser.isSameApp(item) }
 
     func waitUntilDrawn(_ item: MenuBarItem) -> DrawnItem? { ItemPresser.waitUntilDrawn(item) }
@@ -485,5 +600,22 @@ final class SystemPressEnvironment: PressEnvironment {
 
     func waitUntilClosed(_ windows: Set<CGWindowID>, pid: pid_t) {
         ItemPresser.waitUntilClosed(windows, pid: pid)
+    }
+
+    func pressInPlace(_ item: MenuBarItem) -> (success: Bool, elapsed: TimeInterval) {
+        guard let element = ItemPresser.resolve(item) else { return (false, 0) }
+        AXUIElementSetMessagingTimeout(element, ItemPresser.pressMessagingTimeout)
+        let started = Date()
+        let result = AXUIElementPerformAction(element, kAXPressAction as CFString)
+        return (result == .success, Date().timeIntervalSince(started))
+    }
+
+    func isFrontmost(_ pid: pid_t) -> Bool { ItemPresser.isFrontmost(pid) }
+
+    func shownAfterPress(
+        _ pid: pid_t, excluding: Set<CGWindowID>, wasFrontmost: Bool, timeout: TimeInterval
+    ) -> ShownAfterPress {
+        ItemPresser.waitForShownWindows(
+            of: pid, excluding: excluding, menuBars: menuBars, wasFrontmost: wasFrontmost, timeout: timeout)
     }
 }

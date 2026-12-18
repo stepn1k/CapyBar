@@ -17,9 +17,8 @@
 # by CAPYBAR_NOTARY_PROFILE (default capybar-notary), looked up in CAPYBAR_KEYCHAIN if
 # set (created with `xcrun notarytool store-credentials`).
 #
-# /Applications matters: MenuBarAgent matches allowlisted apps by bundle ID only for the
-# copy LaunchServices resolves for that ID. A copy run from elsewhere cannot keep its
-# own icon visible while it holds a restriction.
+# /Applications matters: one copy owns the switches in the menu bar list and their
+# record, so CapyBar hides icons only from there (InstallLocation.swift).
 set -euo pipefail
 
 ROOT="$(cd "$(dirname "$0")/.." && pwd)"
@@ -165,8 +164,8 @@ fi
 
 (( INSTALL )) || exit 0
 
-# Quit a running copy and wait until it is gone, so it does not keep holding an
-# assertion while its bundle is replaced underneath it.
+# Quit a running copy and wait until it is gone: SIGTERM quits it the usual way, so it
+# switches its icons back on before its bundle is replaced underneath it.
 pkill -x CapyBar 2>/dev/null || true
 for _ in {1..50}; do pgrep -x CapyBar >/dev/null || break; sleep 0.1; done
 if pgrep -x CapyBar >/dev/null; then echo "CapyBar is still running; quit it first" >&2; exit 1; fi

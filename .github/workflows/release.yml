@@ -9,7 +9,6 @@ on:
     paths:
       - "Sources/CapyBar/**"
       - "Sources/CapyBarCore/**"
-      - "Sources/MenuBarPrivate/**"
       - "Resources/**"
       - "Package.swift"
       - "scripts/bundle.sh"
@@ -136,7 +135,7 @@ jobs:
         run: |
           RANGE="${PREVIOUS:+$PREVIOUS..}HEAD"
           git log --no-merges --reverse --format='- %s' "$RANGE" -- \
-            Sources/CapyBar Sources/CapyBarCore Sources/MenuBarPrivate Resources Package.swift \
+            Sources/CapyBar Sources/CapyBarCore Resources Package.swift \
             > build/changes.md
           [[ -s build/changes.md ]] || echo "- Maintenance release." > build/changes.md
           cat build/changes.md
@@ -201,7 +200,7 @@ jobs:
           ### Install
 
           1. Unzip **CapyBar.zip** and open **CapyBar.app**. It moves itself to **Applications**.
-          2. Follow the steps in CapyBar to grant access. Coming from 0.5 or earlier, grant it once more; later updates keep it.
+          2. Follow the steps in CapyBar to grant access and choose the menu bar list. Coming from 0.10 or earlier, CapyBar asks for the list once; later updates keep both.
 
           Updating? Open the new version the same way: it replaces the old one in Applications.
 

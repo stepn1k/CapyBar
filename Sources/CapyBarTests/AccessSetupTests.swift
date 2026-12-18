@@ -2,6 +2,18 @@ import CapyBarCore
 
 @MainActor
 func accessibilitySetupTests() {
+    section("SetupStep")
+    check(SetupStep.next(trusted: false, list: .ready) == .accessibility, "Accessibility first")
+    check(SetupStep.next(trusted: false, list: .needsAccess) == .accessibility, "before the list file")
+    check(SetupStep.next(trusted: false, list: .noList) == .accessibility, "and before a missing list")
+    check(SetupStep.next(trusted: true, list: .needsAccess) == .listFile, "then the list file")
+    check(SetupStep.next(trusted: true, list: .noList) == .noList, "then a list macOS hasn't written")
+    check(SetupStep.next(trusted: true, list: .ready) == .ready, "then ready")
+    check(
+        SetupStep.next(trusted: false, list: .unsupported("x")) == .unsupported("x"),
+        "an unsupported list comes first: no step helps")
+    check(SetupStep.next(trusted: true, list: .unsupported("x")) == .unsupported("x"), "trusted too")
+
     section("AccessSetup before macOS 27.3")
     var legacy = AccessSetup(manual: false, grant: .none)
     check(legacy.needsPrompt && legacy.advance() == .prompt, "the first click only asks macOS")

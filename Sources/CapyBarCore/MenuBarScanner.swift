@@ -42,7 +42,7 @@ public enum MenuBarScanner {
     /// Apps read in parallel, so a few hung apps cost one timeout, not one each.
     static let sweepWidth = 8
     /// The longest MenuBarAgent's windows are read in one scan. MenuBarAgent stops
-    /// answering while it applies a new allowlist, and its lane must not hold up the
+    /// answering while it lays the bar out again, and its lane must not hold up the
     /// sweep for one timeout per element. A healthy read takes about 15 ms.
     static let slotBudget: Duration = .milliseconds(500)
 
@@ -97,7 +97,7 @@ public enum MenuBarScanner {
 
     /// Processes owning an element in MenuBarAgent's windows (one per display), or nil
     /// when MenuBarAgent is not running, does not answer or runs out of `slotBudget`.
-    static func agentSlotPIDs() -> Set<pid_t>? {
+    public static func agentSlotPIDs() -> Set<pid_t>? {
         guard let agentPID = MenuBarAgentWatch.currentPID() else { return nil }
         let root = application(agentPID)
         // MenuBarAgent always has a window per display: none means it did not answer.

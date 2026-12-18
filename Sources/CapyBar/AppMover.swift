@@ -135,9 +135,8 @@ enum AppMover {
         return originalPath(url as CFURL, nil)?.takeRetainedValue() as URL? ?? url
     }
 
-    /// MenuBarAgent finds CapyBar through LaunchServices, which must resolve the bundle
-    /// ID to the installed copy: drop the download and the translocated view of it, then
-    /// trash the download.
+    /// Only the installed copy that LaunchServices resolves can hide icons. Unregister
+    /// the download and its translocated copy before trashing the download.
     private static func forget(_ source: URL, _ running: URL) {
         runLSRegister(["-u", source.path])
         if running != source { runLSRegister(["-u", running.path]) }
@@ -214,7 +213,7 @@ enum AppMover {
     }
 
     /// Opens the installed copy only after this process is gone, so two copies never
-    /// hold restrictions at once.
+    /// switch icons at once.
     private static func relaunch(_ app: URL) -> Bool {
         let process = Process()
         process.executableURL = URL(fileURLWithPath: "/bin/sh")

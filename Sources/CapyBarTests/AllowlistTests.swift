@@ -3,43 +3,22 @@ import Foundation
 
 @MainActor
 func allowlistTests() {
+    section("Allowlist.switchedOff (Allow in the Menu Bar)")
+    do {
+        let own = "app.capybar.CapyBar"
+        check(
+            Allowlist.switchedOff(hidden: ["a", "b"], revealed: [], ownBundleID: own) == ["a", "b"],
+            "every hidden app is switched off, running or not")
+        check(
+            Allowlist.switchedOff(hidden: ["a", "b"], revealed: ["b"], ownBundleID: own) == ["a"],
+            "a revealed app is switched back on")
+        check(
+            Allowlist.switchedOff(hidden: ["a", own, "com.apple.Siri"], revealed: [], ownBundleID: own) == ["a"],
+            "never CapyBar itself, never Apple's own processes")
+        check(Allowlist.switchedOff(hidden: [], revealed: [], ownBundleID: own).isEmpty, "nothing hidden: nothing off")
+    }
+
     let own = "app.capybar.CapyBar"
-
-    section("Allowlist.compute")
-    check(
-        Allowlist.compute(running: ["a", "b", "c"], hidden: ["b"], ownBundleID: own) == ["a", "c", own],
-        "hidden app is left out, own app is always in")
-    check(
-        Allowlist.compute(running: ["a", "b"], hidden: ["b"], revealed: ["b"], ownBundleID: own) == [
-            "a", "b", own,
-        ],
-        "revealed app comes back")
-    check(
-        Allowlist.compute(running: ["a"], known: ["b", "c"], hidden: ["c"], ownBundleID: own) == [
-            "a", "b", own,
-        ],
-        "known apps stay listed when not running, so quits do not change the list")
-    check(
-        Allowlist.compute(running: ["a"], known: ["a"], hidden: [], ownBundleID: own)
-            == Allowlist.compute(running: [], known: ["a"], hidden: [], ownBundleID: own),
-        "an app quitting does not change the allowlist")
-    check(
-        Allowlist.compute(running: ["a", own], hidden: [own], ownBundleID: own).contains(own),
-        "own app cannot be hidden even if stored as hidden")
-
-    section("Allowlist.needsRestriction")
-    check(
-        !Allowlist.needsRestriction(running: ["a"], hidden: ["b"], ownBundleID: own),
-        "no assertion when no hidden app runs")
-    check(
-        Allowlist.needsRestriction(running: ["a", "b"], hidden: ["b"], ownBundleID: own),
-        "assertion when a hidden app runs")
-    check(
-        !Allowlist.needsRestriction(running: ["a", "b"], hidden: ["b"], revealed: ["b"], ownBundleID: own),
-        "no assertion while the only hidden app is revealed")
-    check(
-        !Allowlist.needsRestriction(running: [own], hidden: [own], ownBundleID: own),
-        "own app never triggers an assertion")
 
     section("Allowlist.shouldAutoHide")
     check(
@@ -75,6 +54,32 @@ func allowlistTests() {
     check(!unscanned("a", iconless: ["a"]), "an app known to have no icon gets none")
     check(!unscanned(own, hidden: [own]), "own app never gets one")
     check(!unscanned("com.apple.Siri", hidden: ["com.apple.Siri"]), "Apple agents never get one")
+    let docker = ["com.docker.docker": "com.docker.docker", "com.electron.dockerdesktop": "com.docker.docker"]
+    func dockerNeeds(_ id: String, scanned: Set<String>) -> Bool {
+        Allowlist.needsUnscannedEntry(
+            bundleID: id, scanned: scanned, hidden: Set(docker.keys), iconless: [], ownBundleID: own, rows: docker)
+    }
+    check(
+        !dockerNeeds("com.docker.docker", scanned: ["com.electron.dockerdesktop"]),
+        "an app whose helper's icon was found gets no extra entry")
+    check(
+        !dockerNeeds("com.electron.dockerdesktop", scanned: ["com.docker.docker"]),
+        "nor a helper whose app's icon was found")
+    check(dockerNeeds("com.docker.docker", scanned: []), "with no icon found in the row, it still gets one")
+    check(
+        dockerNeeds("com.docker.docker", scanned: ["com.other"]),
+        "an icon of another row doesn't count")
+
+    section("Allowlist.appRanks")
+    let rows = ["outer": "outer", "helper": "outer", "second": "outer", "other": "other"]
+    let old = Allowlist.appRanks(order: ["helper", "other", "second"], rows: rows)
+    check(old["outer"] == 0 && old["helper"] == 0 && old["second"] == 0, "0.10 order uses the first helper")
+    check(old["other"] == 1, "an unrelated app keeps its rank")
+    let moved = Allowlist.appRanks(order: ["helper", "other", "outer"], rows: rows)
+    check(moved["outer"] == 2 && moved["helper"] == 2 && moved["second"] == 2, "a saved row wins over old helpers")
+    let current = Allowlist.appRanks(order: ["outer", "other"], rows: rows)
+    check(current["helper"] == 0 && current["second"] == 0, "moving a row moves every one of its icons")
+    check(Allowlist.appRanks(order: ["helper"], rows: [:]) == ["helper": 0], "no list keeps the original order")
 
     section("Allowlist.isAppleProcess")
     check(Allowlist.isAppleProcess("com.apple.MenuBarAgent"), "MenuBarAgent is Apple's")
@@ -98,71 +103,4 @@ func missingIconTests() {
     check(
         Allowlist.missingIcon(isDockApp: false, hasSlot: false) == .notFound,
         "a menu bar app with no place was more likely slow, it stays")
-}
-
-@MainActor
-func roomTests() {
-    let own = "app.capybar.CapyBar"
-    let input = "com.apple.TextInputMenuAgent"
-    let running: Set<String> = ["alpha", "bravo", "charlie", input, own]
-    let known: Set<String> = ["delta", "com.apple.Siri"]
-
-    section("Allowlist.compute while making room")
-    let room = Allowlist.compute(
-        running: running, known: known, hidden: ["bravo"], revealed: ["bravo"], roomFor: "bravo",
-        ownBundleID: own)
-    check(room.contains("bravo"), "the app that needs room keeps its icon")
-    check(room.contains(own), "CapyBar keeps its icon, so the way back stays")
-    check(room.isDisjoint(with: ["alpha", "charlie"]), "every other running app's icon is hidden")
-    check(!room.contains("delta"), "a known app that is not running is left out too")
-    check(room.isSuperset(of: [input, "com.apple.Siri"]), "Apple's own items are never hidden")
-    check(room == ["bravo", own, input, "com.apple.Siri"], "nothing else is allowed")
-    check(
-        Allowlist.compute(running: running, known: known, hidden: ["bravo"], roomFor: "bravo", ownBundleID: own)
-            .contains("bravo"),
-        "the app gets its room even if not marked revealed")
-    let before = Allowlist.compute(running: running, known: known, hidden: ["bravo"], ownBundleID: own)
-    let after = Allowlist.compute(
-        running: running, known: known, hidden: ["bravo"], revealed: [], roomFor: nil, ownBundleID: own)
-    check(before == after, "once the menu closes, every icon gets its place back")
-    check(!before.contains("bravo") && before.contains("alpha"), "and the app is hidden again")
-
-    section("Allowlist.needsRestriction while making room")
-    check(
-        Allowlist.needsRestriction(
-            running: running, hidden: ["bravo"], revealed: ["bravo"], roomFor: "bravo", ownBundleID: own),
-        "held even when the only hidden app is revealed: the others must be hidden")
-    check(
-        Allowlist.needsRestriction(
-            running: ["bravo", "alpha"], hidden: [], roomFor: "bravo", ownBundleID: own),
-        "held even when nothing is hidden")
-    check(
-        !Allowlist.needsRestriction(
-            running: ["bravo", own, input], hidden: ["bravo"], revealed: ["bravo"], roomFor: "bravo",
-            ownBundleID: own),
-        "not held when only CapyBar and Apple's items would be left to hide")
-    check(
-        !Allowlist.needsRestriction(
-            running: running, hidden: ["bravo"], revealed: ["bravo"], roomFor: nil, ownBundleID: own),
-        "without room made, a revealed only-hidden app needs no restriction as before")
-
-    section("Allowlist.makesRoom")
-    check(Allowlist.makesRoom(for: .folded, madeRoom: false), "a folded icon gets one more try with room")
-    check(!Allowlist.makesRoom(for: .folded, madeRoom: true), "only one try: room was already made")
-    check(!Allowlist.makesRoom(for: .none, madeRoom: false), "an app without an icon gets no room")
-    check(!Allowlist.makesRoom(for: .notFound, madeRoom: false), "an app with no place in the bar gets no room")
-
-    func afterPress(
-        _ outcome: PressOutcome, sameApp: Bool = true, resolved: Bool = true, madeRoom: Bool = false
-    ) -> Bool {
-        Allowlist.makesRoom(after: outcome, isSameApp: sameApp, isResolvedCopy: resolved, madeRoom: madeRoom)
-    }
-    check(afterPress(.notDrawn), "an item not drawn gets one more try with room")
-    check(!afterPress(.notDrawn, madeRoom: true), "only one try per click")
-    check(!afterPress(.notDrawn, sameApp: false), "an app that quit gets no room")
-    check(
-        !afterPress(.notDrawn, resolved: false), "an app outside /Applications gets no room: it would not help")
-    check(!afterPress(.finished(.accessibility)), "a menu that opened needs no room")
-    check(!afterPress(.finished(.click)), "nor one opened by a click")
-    check(!afterPress(.noResponse), "an app that did not respond gets no room: the icon was there")
 }

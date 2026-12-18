@@ -8,7 +8,7 @@ typealias ViewState<Value> = SwiftUI.State<Value>
 
 /// Just the icons, with the gear beside them; nothing else takes room. A search field
 /// shows up above the icons only while searching, and one section of rows below them
-/// only while there is something to show: a camera or microphone in use, the VPN, a
+/// only while there is something to show: a menu bar that stopped updating, the VPN, a
 /// newer version. Settings open below,
 /// so the gear never moves out from under the pointer. Keys are handled by
 /// `StatusItemController` (an AppKit monitor) and `PanelNavigator`, typing by the search
@@ -18,7 +18,6 @@ struct PanelView: View {
     /// Opens the entry's menu, or starts its app when it is not running.
     let open: (CubbyController.PanelEntry, Bool) -> Void
     let openVPN: () -> Void
-    let openCapture: () -> Void
     /// Reports where an icon sits in the panel (`PanelView.space`), by entry ID.
     let cellMoved: (String, CGRect?) -> Void
     let searchField: SearchTextField
@@ -61,12 +60,10 @@ struct PanelView: View {
                 if hasRows {
                     Divider()
                     VStack(alignment: .leading, spacing: 4) {
-                        if controller.capture.isActive {
-                            CaptureRow(
-                                capture: controller.capture, isFocused: controller.panelFocus == .capture,
-                                open: openCapture
-                            )
-                            .disabled(controller.isBusy)
+                        if let problem = controller.menuBarProblem {
+                            MenuBarProblemRow(
+                                text: problemText(problem), isRestarting: controller.isRestartingMenuBar,
+                                isFocused: controller.panelFocus == .restartMenuBar, restart: controller.restartMenuBar)
                         }
                         if let vpn = controller.vpn {
                             VPNRow(
@@ -120,7 +117,23 @@ struct PanelView: View {
     private var isReady: Bool { controller.isReady }
 
     private var hasRows: Bool {
-        controller.capture.isActive || controller.vpn != nil || Updater.shared.available != nil
+        controller.menuBarProblem != nil || controller.vpn != nil
+            || Updater.shared.available != nil
+    }
+
+    private func problemText(_ problem: CubbyController.MenuBarProblem) -> String {
+        switch problem {
+        case .stalled:
+            return "The menu bar stopped updating."
+        case .unlisted(let ids):
+            let names = ids.map { id in
+                NSRunningApplication.runningApplications(withBundleIdentifier: id).first?.localizedName ?? id
+            }
+            let list = ListFormatter.localizedString(byJoining: names.sorted())
+            return ids.count == 1
+                ? "macOS hasn’t listed \(list) yet, so its icon still shows."
+                : "macOS hasn’t listed \(list) yet, so their icons still show."
+        }
     }
 
     private var lines: [String] {
@@ -136,19 +149,43 @@ struct PanelView: View {
     }
 
     @ViewBuilder private var notReadyContent: some View {
-        if !controller.isRestrictionAvailable {
+        switch controller.setupStep {
+        case .unsupported:
             VStack(spacing: 8) {
                 Image(systemName: "exclamationmark.triangle")
                     .font(.system(size: 26))
                     .foregroundStyle(.secondary)
                 Text("This version of macOS isn’t supported").font(.headline)
-                Text("CapyBar works on macOS 27 only.").font(.callout).foregroundStyle(.secondary)
+                if controller.hasSwitchesLeftOff {
+                    // CapyBar couldn't switch everything back on in a list it doesn't know.
+                    Text(
+                        "CapyBar can’t read macOS’s menu bar list, so it hides nothing. Some icons it hid may "
+                            + "still be off: switch them on in Menu Bar settings."
+                    )
+                    .font(.callout)
+                    .foregroundStyle(.secondary)
+                    .fixedSize(horizontal: false, vertical: true)
+                    Button("Open Menu Bar Settings", action: controller.openMenuBarSettings)
+                        .controlSize(.small)
+                        .padding(.top, 2)
+                } else {
+                    Text("CapyBar can’t read macOS’s menu bar list. Every icon stays visible until CapyBar is updated.")
+                        .font(.callout)
+                        .foregroundStyle(.secondary)
+                        .fixedSize(horizontal: false, vertical: true)
+                }
                 VersionLabel().padding(.top, 6)
             }
             .multilineTextAlignment(.center)
             .frame(maxWidth: .infinity)
             .padding(.top, 6)
-        } else {
+        case .listFile:
+            ListAccessView(
+                failed: controller.listChoiceFailed, lost: controller.listAccessLost,
+                choose: controller.chooseListFile, cancel: { controller.closePanel?() })
+        case .noList:
+            NoListView(openSettings: controller.openMenuBarSettings)
+        case .accessibility, .ready:
             AccessSetupView(
                 setup: controller.accessSetup, advance: controller.askForAccessibility,
                 cancel: controller.cancelAddingAccess)
@@ -379,30 +416,33 @@ private struct VPNRow: View {
     private var state: String { vpn.isConnected ? "Connected" : "Not Connected" }
 }
 
-/// A camera or microphone in use, as macOS's green or orange pill says, which hiding
-/// keeps out of the menu bar. A click opens the pill's own menu: the preview, video
-/// effects and Mic Mode.
-private struct CaptureRow: View {
-    let capture: CaptureStatus
+/// MenuBarAgent stopped applying the list, or hasn't listed a hidden app: a click restarts
+/// the menu bar, which blinks once. CapyBar never does that by itself.
+private struct MenuBarProblemRow: View {
+    let text: String
+    let isRestarting: Bool
     let isFocused: Bool
-    let open: () -> Void
+    let restart: () -> Void
 
     var body: some View {
-        Button(action: open) {
+        Button(action: restart) {
             PanelRow(
-                symbol: capture.symbol,
-                symbolColor: .white,
-                circleColor: capture.dot.map { Color(nsColor: $0.color) } ?? .clear,
-                title: capture.title,
-                subtitle: "In Use",
-                trailingSymbol: "chevron.right",
+                symbol: "arrow.clockwise",
+                symbolColor: .orange,
+                circleColor: .orange.opacity(0.15),
+                title: isRestarting ? "Restarting Menu Bar…" : "Restart Menu Bar",
+                subtitle: text,
+                trailingSymbol: isRestarting ? nil : "arrow.clockwise",
                 isFocused: isFocused)
         }
         .buttonStyle(.plain)
         .focusable(false)
-        .help("Open the menu for video effects and Mic Mode")
+        .disabled(isRestarting)
+        .help("Restarts macOS’s menu bar. It blinks once.")
         .accessibilityElement(children: .ignore)
-        .accessibilityLabel("\(capture.title), in use")
+        .accessibilityLabel(isRestarting ? "Restarting Menu Bar" : "Restart Menu Bar")
+        .accessibilityValue(text)
+        .accessibilityHint("Restarts macOS’s menu bar. It blinks once.")
         .accessibilityAddTraits(.isButton)
     }
 }
@@ -498,6 +538,7 @@ private struct PanelRow: View {
                 Text(subtitle)
                     .font(.caption)
                     .foregroundStyle(.secondary)
+                    .fixedSize(horizontal: false, vertical: true)
             }
             Spacer(minLength: 8)
             if let trailingSymbol {

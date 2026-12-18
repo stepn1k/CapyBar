@@ -46,8 +46,7 @@ CapyBar removes the icons of the apps you choose from the menu bar. Click the ca
 - **Open them from the panel.** Click the capybara, then an icon, and its menu opens right over the panel, without the icon coming back to the menu bar. Apps that show a window instead of a menu open at their own icon for a moment.
 - **Find an icon from the keyboard.** Set a shortcut, type a few letters, press <kbd>Return</kbd>.
 - **See your VPN.** The capybara wears a small shield while a VPN is on.
-- **Know when the mic or camera is on.** An orange or green dot shows on the capybara.
-- **The clock still works.** Click it and Notification Center opens.
+- **macOS's own icons stay.** Focus, Now Playing and the microphone and camera indicator stay in the menu bar, and the clock opens Notification Center.
 
 <table>
   <tr>
@@ -65,13 +64,6 @@ CapyBar removes the icons of the apps you choose from the menu bar. Click the ca
     </td>
   </tr>
   <tr>
-    <td width="55%" align="center"><br><img src="docs/camera.png" width="100%" alt="A green dot sits on the capybara. The panel shows a Camera and Microphone row, In Use, under the hidden icons."><br><br></td>
-    <td width="45%" valign="middle">
-      <h3>Mic and camera in use</h3>
-      <p>An orange dot for the microphone, a green one for the camera. Click the row for video effects and Mic Mode.</p>
-    </td>
-  </tr>
-  <tr>
     <td width="55%" align="center"><br><img src="docs/keyboard-settings.gif" width="100%" alt="The arrow keys reach the gear and open the settings. Space hides Tot, Option-Up moves it up the list, Tab goes to the options and Space turns VPN status off and on."><br><br></td>
     <td width="45%" valign="middle">
       <h3>Set it up without the mouse</h3>
@@ -82,15 +74,16 @@ CapyBar removes the icons of the apps you choose from the menu bar. Click the ca
 
 ## Good to know
 
-- **Light.** Native Swift with no third-party code. Uses no CPU while idle.
-- **One permission.** Only to see and click menu bar icons. No Screen Recording, no Input Monitoring.
+- **Light.** Native Swift with no third-party libraries. Uses no CPU while idle.
+- **macOS's own switches.** CapyBar hides an app by switching it off in System Settings › Menu Bar, so it works on macOS 27.4 too.
+- **Little access.** Accessibility, to see and click menu bar icons, and one file: macOS's menu bar list. No Screen Recording, no Input Monitoring.
 - **Private.** No analytics, no accounts. Goes online only to check for updates, if you allow it.
 - **Safe to quit.** Quit CapyBar and every icon comes back. Hidden icons stay hidden after sleep, restarts and app updates.
 
 ## Install
 
 1. [Download CapyBar](https://github.com/stepn1k/CapyBar/releases/latest/download/CapyBar.zip) and open it. It needs macOS 27.
-2. Grant access as CapyBar shows.
+2. Grant Accessibility and choose macOS's menu bar list, as CapyBar shows.
 3. Pick the apps to hide.
 
 Or install it with [Homebrew](https://brew.sh):
@@ -121,33 +114,39 @@ Yes, for the main job: choosing which icons are shown. CapyBar is free, native a
 </details>
 
 <details>
-<summary><b>Does clicking the clock still open Notification Center?</b></summary>
+<summary><b>Why does CapyBar ask me to choose a file?</b></summary>
 
-Yes, but your hidden icons show while it is open. macOS 27 blocks Notification Center while icons are hidden, so CapyBar brings them back until you close it. A two-finger swipe from the right edge of the trackpad opens it without showing them.
+macOS keeps the Allow in the Menu Bar switches in a file it protects. Choosing it lets CapyBar change that one file and nothing else.
 </details>
 
 <details>
-<summary><b>Why did Focus or Now Playing disappear from the menu bar?</b></summary>
+<summary><b>Why does an icon I hid still show?</b></summary>
 
-While any app is hidden, macOS also hides some of its own icons, like Focus and Now Playing.
+macOS lists an app only after its icon first appears, so a new app's icon shows for a moment before CapyBar can hide it. If an icon stays, the panel says why.
+</details>
+
+<details>
+<summary><b>What happens if CapyBar crashes?</b></summary>
+
+Hidden icons stay hidden until CapyBar opens again. To bring them all back, open CapyBar while holding Option, or switch the apps on in System Settings › Menu Bar.
 </details>
 
 <details>
 <summary><b>Can a macOS update break CapyBar?</b></summary>
 
-It can, because CapyBar uses a private part of macOS. If that changes, CapyBar stops hiding and every icon stays visible until CapyBar is updated.
+It can. CapyBar uses macOS's own Allow in the Menu Bar switches, but where macOS keeps them isn't documented. If that changes, CapyBar stops hiding and every icon stays visible until CapyBar is updated.
 </details>
 
 <details>
 <summary><b>Why are the macOS warnings so scary?</b></summary>
 
-From macOS 27.3, every app that controls other apps gets these warnings. They list everything the permission could allow, not what CapyBar does. CapyBar only finds menu bar icons and opens their menus. It doesn’t read your files, messages or what you type. [See everything CapyBar can access](SECURITY.md#what-capybar-can-access).
+From macOS 27.3, every app that controls other apps gets these warnings. They list everything the permission could allow, not what CapyBar does. CapyBar only finds menu bar icons and opens their menus. Apart from macOS's menu bar list, it doesn’t read your files, messages or what you type. [See everything CapyBar can access](SECURITY.md#what-capybar-can-access).
 </details>
 
 <details>
 <summary><b>How do I uninstall it?</b></summary>
 
-Right-click the capybara and choose **Uninstall CapyBar**. It removes its settings and permission, then moves itself to the Trash.
+Right-click the capybara and choose **Uninstall CapyBar**. It shows your icons again, removes its settings and permission, then moves itself to the Trash.
 
 Installed with Homebrew:
 
@@ -155,7 +154,7 @@ Installed with Homebrew:
 brew uninstall --cask --zap capybar
 ```
 
-Deleted the app by hand? Remove its settings too:
+Deleted the app by hand? Switch any apps still off back on in System Settings › Menu Bar, and remove its settings too:
 
 ```bash
 defaults delete app.capybar.CapyBar

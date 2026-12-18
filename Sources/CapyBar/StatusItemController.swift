@@ -45,7 +45,6 @@ final class StatusItemController: NSObject, NSPopoverDelegate {
                 controller: controller,
                 open: { [weak self] entry, secondary in self?.openEntry(entry, secondary: secondary) },
                 openVPN: { [weak self] in self?.openVPN() },
-                openCapture: { [weak self] in self?.openCapture() },
                 cellMoved: { [weak self] id, frame in self?.cellFrames[id] = frame },
                 searchField: searchField))
         // Without this NSPopover lays itself out for its default 320×320 content and keeps
@@ -77,9 +76,9 @@ final class StatusItemController: NSObject, NSPopoverDelegate {
             guard let self, popover.isShown else { return }
             closeThen {}
         }
+        controller.reopenPanel = { [weak self] in self?.showPanel() }
         controller.onHotkeyChange = { [weak self] in self?.updateToolTip() }
         controller.onVPNChange = { [weak self] in self?.statusChanged() }
-        controller.onCaptureChange = { [weak self] in self?.statusChanged() }
         statusChanged()
         connectSearchField()
 
@@ -228,9 +227,6 @@ final class StatusItemController: NSObject, NSPopoverDelegate {
         case .activate(.vpn):
             openVPN()
             return true
-        case .activate(.capture):
-            openCapture()
-            return true
         case .activate(.update):
             Updater.shared.openDownloadPage()
             return true
@@ -242,8 +238,8 @@ final class StatusItemController: NSObject, NSPopoverDelegate {
         }
     }
 
-    /// Hovering the capybara reminds of the shortcut, and says what the shield and the
-    /// dot stand for while they show.
+    /// Hovering the capybara reminds of the shortcut, and says what the shield stands for
+    /// while it shows.
     private func updateToolTip() {
         let title = controller.hotkey.map { "CapyBar (\($0.displayString))" } ?? "CapyBar"
         statusItem.button?.toolTip = ([title] + statusLines).joined(separator: "\n")
@@ -252,14 +248,12 @@ final class StatusItemController: NSObject, NSPopoverDelegate {
     private var statusLines: [String] {
         var lines: [String] = []
         if let vpn = controller.vpn, vpn.isConnected { lines.append("\(vpn.name) connected") }
-        if let line = controller.capture.statusLine { lines.append(line) }
         return lines
     }
 
-    /// The shield while a VPN is connected, the dot while the microphone or camera is in use.
+    /// The shield while a VPN is connected.
     private func statusChanged() {
         icon?.shield = controller.vpn?.isConnected == true
-        icon?.dot = controller.capture.dot
         let lines = statusLines
         statusItem.button?.setAccessibilityValue(lines.isEmpty ? nil : lines.joined(separator: ", "))
         updateToolTip()
@@ -277,13 +271,6 @@ final class StatusItemController: NSObject, NSPopoverDelegate {
     private func openVPN() {
         guard controller.acceptsOpen else { return }
         closeThen { controller.openVPNApp() }
-    }
-
-    /// The camera and microphone row: closes the panel first, so its closing can't
-    /// count as a click outside the menu that opens.
-    private func openCapture() {
-        guard controller.acceptsOpen else { return }
-        closeThen { controller.openCaptureControls() }
     }
 
     /// Closes the panel, then acts. The panel is marked closed before the action: AppKit

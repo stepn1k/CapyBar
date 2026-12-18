@@ -137,7 +137,7 @@ struct AccessSetupView: View {
     }
 }
 
-private struct PrivacyNote: View {
+struct PrivacyNote: View {
     var body: some View {
         HStack(alignment: .top, spacing: 8) {
             Image(systemName: "checkmark.shield")
@@ -147,10 +147,13 @@ private struct PrivacyNote: View {
                 .accessibilityHidden(true)
             VStack(alignment: .leading, spacing: 4) {
                 Text("Your privacy is protected").fontWeight(.semibold)
-                Text("CapyBar doesn’t read your files, messages, photos, browsing or what you type.")
-                    .font(.system(size: 11))
-                    .lineSpacing(0.7)
-                    .fixedSize(horizontal: false, vertical: true)
+                Text(
+                    "CapyBar doesn’t read your messages, photos, browsing or what you type. "
+                        + "Of your files it opens one: macOS’s menu bar list."
+                )
+                .font(.system(size: 11))
+                .lineSpacing(0.7)
+                .fixedSize(horizontal: false, vertical: true)
             }
             .frame(maxWidth: .infinity, alignment: .leading)
         }
@@ -160,7 +163,7 @@ private struct PrivacyNote: View {
     }
 }
 
-private struct GrantStep: View {
+struct GrantStep: View {
     let number: Int
     let text: LocalizedStringKey
     var spoken: String?

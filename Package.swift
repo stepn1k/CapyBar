@@ -5,10 +5,8 @@ let package = Package(
     name: "CapyBar",
     platforms: [.macOS("27.0")],
     targets: [
-        // Thin Objective-C bridge to the private MenuBarClientCore framework.
-        .target(name: "MenuBarPrivate"),
-        // Logic that does not need a UI: allowlist rules, restriction, Accessibility.
-        .target(name: "CapyBarCore", dependencies: ["MenuBarPrivate"]),
+        // Logic that does not need a UI: the menu bar list, switches, Accessibility.
+        .target(name: "CapyBarCore"),
         // The menu bar app itself.
         .executableTarget(name: "CapyBar", dependencies: ["CapyBarCore"]),
         // Command Line Tools ship without XCTest, so tests are a plain executable:

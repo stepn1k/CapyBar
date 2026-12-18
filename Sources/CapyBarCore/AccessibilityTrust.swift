@@ -4,8 +4,10 @@ import ApplicationServices
 /// Whether CapyBar may read and press other apps' menu bar icons.
 ///
 /// macOS 27.3 split the old Accessibility grant in two: "System & App Protection Override"
-/// for every app, and a grant for chosen apps only. CapyBar reads the icons of every app
-/// in the menu bar, and its clock tap needs the full grant, so only the full one counts.
+/// for every app, and a grant for chosen apps only. CapyBar reads and presses the icons of
+/// every app in the menu bar, including hidden ones it opens from the panel, so only the
+/// full one counts: with a grant for some apps, hidden icons of the others couldn't be
+/// reached, so every icon stays visible.
 /// `AXIsProcessTrusted()` alone is no longer enough: it is also true after the user
 /// allowed a single app. 27.3 also stopped showing the system's own request; asking only
 /// lists CapyBar under "Recently Requested" in the + menu of that list.

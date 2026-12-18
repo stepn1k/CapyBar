@@ -54,7 +54,7 @@ struct SettingsSection: View {
                 controller.openMenuBarSettings()
             }
             .focusRing(controller.isFocused(.menuBarSettings), cornerRadius: SettingsMetrics.cornerRadius)
-            .help("Open Menu Bar settings, where macOS shows or hides its own items")
+            .help("Open Menu Bar settings. Apps CapyBar hides are switched off there while it runs.")
             SystemSettingsButton("Login Items", symbol: "list.bullet") {
                 LoginItem.openSystemSettings()
             }

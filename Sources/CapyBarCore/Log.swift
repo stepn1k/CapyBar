@@ -16,22 +16,28 @@ package enum Log {
 package enum LogEvent: String, CaseIterable, Sendable {
     /// MenuBarAgent has a new pid.
     case agentRestarted = "agent.restarted"
-    /// The keeper will send the restriction again (`trigger=`).
-    case keeperScheduled = "keeper.scheduled"
-    /// Nothing hidden is running, so there is nothing to send again (`trigger=`).
-    case keeperSkipped = "keeper.skipped"
-    /// The restriction holds again (`trigger=`, `attempt=`).
-    case keeperRestored = "keeper.restored"
-    /// Every resend was refused; the icons stay visible (`trigger=`, `attempts=`).
-    case keeperGaveUp = "keeper.gave-up"
-    case activationRequested = "activation.requested"
-    /// MenuBarAgent accepted an activation (`id=`).
-    case activationConfirmed = "activation.confirmed"
-    /// MenuBarAgent refused an activation or did not answer (`id=`).
-    case activationFailed = "activation.failed"
-    case restrictionCleared = "restriction.cleared"
+    /// A reconcile wrote the list (`off=`, `on=`).
+    case switchesApplied = "switches.applied"
+    /// Every switch CapyBar turned off is back on (`n=`, `complete=`).
+    case switchesRestored = "switches.restored"
+    /// The user switched apps back on in System Settings; CapyBar shows them (`n=`).
+    case switchesLetGo = "switches.let-go"
+    /// Hidden apps MenuBarAgent hasn't listed yet, so their icons still show (`n=`).
+    case switchesUnlisted = "switches.unlisted"
+    /// Reading or writing the list failed (`reason=`).
+    case switchesFailed = "switches.failed"
+    /// A recheck of the list is waiting (`trigger=`).
+    case reconcileScheduled = "reconcile.scheduled"
+    /// Nothing to recheck: paused, not ready or nothing hidden (`trigger=`).
+    case reconcileSkipped = "reconcile.skipped"
+    /// The list was checked again (`trigger=`).
+    case reconcileDone = "reconcile.done"
+    /// Switched-off items stayed in the menu bar: MenuBarAgent stopped applying changes.
+    case menuBarStalled = "menubar.stalled"
+    /// The user restarted the menu bar from the panel (`ok=`).
+    case menuBarRestart = "menubar.restart"
 
-    /// `[event=keeper.restored trigger=woke attempt=2]`: the marker and its details.
+    /// `[event=reconcile.done trigger=woke]`: the marker and its details.
     package func tag(_ details: String = "") -> String {
         details.isEmpty ? "[event=\(rawValue)]" : "[event=\(rawValue) \(details)]"
     }
