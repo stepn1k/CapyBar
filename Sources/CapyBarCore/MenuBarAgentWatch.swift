@@ -1,7 +1,7 @@
 import AppKit
 
-/// A restarted MenuBarAgent forgets our restriction, so a new MenuBarAgent pid means
-/// "send it again".
+/// A restarted MenuBarAgent lists its entries again as it starts, so a new MenuBarAgent
+/// pid means "check the list again".
 public struct MenuBarAgentWatch: Sendable {
 
     public static let bundleID = "com.apple.MenuBarAgent"

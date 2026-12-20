@@ -1,9 +1,10 @@
 #!/bin/bash
-# Checks on a real Mac that hidden icons come back hidden after the events that drop
-# CapyBar's restriction. Reads CapyBar's own log lines (unified log, subsystem
-# app.capybar.CapyBar); it changes no settings.
+# Checks on a real Mac that CapyBar keeps macOS's "Allow in the Menu Bar" switches right
+# after the events that touch them. Reads CapyBar's own log lines (unified log, subsystem
+# app.capybar.CapyBar); `quit` also quits and reopens CapyBar, nothing else is changed.
 #
-#   scripts/check-reliability.sh agent          restart MenuBarAgent, expect a resend that holds
+#   scripts/check-reliability.sh agent          restart MenuBarAgent, expect a recheck and no stall
+#   scripts/check-reliability.sh quit           quit CapyBar, expect every switch back on, reopen it
 #   scripts/check-reliability.sh relaunch <ID>  quit and reopen a hidden app (what an update does)
 #   scripts/check-reliability.sh report [MIN]   what CapyBar did in the last MIN minutes (default 30):
 #                                               run it after waking the Mac, a restart or a user switch
@@ -12,8 +13,8 @@
 # It reads only the [event=…] markers in CapyBar's log lines (LogEvent in
 # Sources/CapyBarCore/Log.swift); the sentences around them may change.
 #
-# Needs CapyBar running from /Applications with at least one running app hidden.
-# `agent` makes the whole menu bar redraw once; nothing else is touched.
+# Needs CapyBar running from /Applications with at least one app hidden.
+# `agent` makes the whole menu bar redraw once.
 set -euo pipefail
 
 SUBSYSTEM="app.capybar.CapyBar"
@@ -62,21 +63,61 @@ check_agent() {
     fail "CapyBar did not notice the restart"
   fi
   pass "CapyBar noticed the restart"
-  if log_since "$since" | grep -Eq "\[event=keeper\.skipped trigger=agentRestarted\]"; then
-    echo "Nothing hidden is running, so there was nothing to resend. Hide a running app and try again."
+  if log_since "$since" | grep -Eq "\[event=reconcile\.skipped trigger=agentRestarted\]"; then
+    echo "Nothing is hidden, so there was nothing to check. Hide an app and try again."
     exit 0
   fi
-  # Four attempts span about 15 s.
-  if wait_for_line "$since" 20 "\[event=keeper\.restored trigger=agentRestarted attempt=[0-9]+\]"; then
-    local attempt
-    attempt="$(log_since "$since" | grep -Eo 'event=keeper\.restored trigger=agentRestarted attempt=[0-9]+' \
-      | tail -1 | grep -Eo '[0-9]+$')"
-    pass "restored on attempt $attempt"
-  elif log_since "$since" | grep -Eq "\[event=keeper\.gave-up trigger=agentRestarted "; then
-    fail "MenuBarAgent refused every resend; the icons are visible. Log:"$'\n'"$(log_since "$since")"
-  else
-    fail "no resend finished within 20 s. Log:"$'\n'"$(log_since "$since")"
+  # Rechecks at 1 s and 3 s, then the stall check 1.5 s after the last one.
+  if ! wait_for_line "$since" 10 "\[event=reconcile\.done trigger=agentRestarted\]"; then
+    fail "no recheck within 10 s. Log:"$'\n'"$(log_since "$since")"
   fi
+  sleep 6
+  if log_since "$since" | grep -Eq "\[event=menubar\.stalled\]"; then
+    fail "switched-off icons stayed in the menu bar: the panel offers Restart Menu Bar"
+  fi
+  if log_since "$since" | grep -Eq "\[event=switches\.failed "; then
+    fail "reading or writing the list failed:"$'\n'"$(log_since "$since" | grep -E "\[event=switches\.failed ")"
+  fi
+  pass "the list was checked again and the hidden icons stayed hidden"
+}
+
+check_quit() {
+  capybar_running || fail "CapyBar is not running"
+  local since
+  since="$(now)"
+  echo "Quitting CapyBar…"
+  osascript -e 'tell application id "app.capybar.CapyBar" to quit' >/dev/null 2>&1 || true
+  local waited=0
+  while capybar_running; do
+    sleep 1
+    waited=$((waited + 1))
+    if log_since "$since" | grep -Eq "\[event=menubar\.not-shown "; then
+      fail "icons didn't come back after the restore: CapyBar's alert offers Restart Menu Bar"
+    fi
+    (( waited < 10 )) || fail "CapyBar did not quit"
+  done
+  if log_since "$since" | grep -Eq "\[event=switches\.restored n=[0-9]+ complete=true\]"; then
+    pass "every switch CapyBar turned off is back on"
+  elif log_since "$since" | grep -Eq "\[event=switches\.restored n=[0-9]+ complete=false\]"; then
+    fail "some switches stayed off (no access to the list?). Log:"$'\n'"$(log_since "$since")"
+  else
+    unknown "no restore was logged. Log:"$'\n'"$(log_since "$since")"
+  fi
+  # Records of entries MenuBarAgent no longer lists stay on purpose, as "gone", and
+  # entries switched back on whose icons weren't seen yet, as "released".
+  local record
+  record="$(defaults read "$SUBSYSTEM" switchedOffEntries 2>/dev/null || true)"
+  if grep -Eq '= *"?(off|turningOff|turningOn)"?;' <<<"$record"; then
+    fail "CapyBar's record still lists switches:"$'\n'"$record"
+  fi
+  pass "CapyBar's record lists no switch still off"
+  since="$(now)"
+  echo "Opening CapyBar again…"
+  open -b "$SUBSYSTEM"
+  if ! wait_for_line "$since" 10 "\[event=reconcile\.done trigger=launch\]"; then
+    fail "CapyBar did not check the list at launch"
+  fi
+  pass "the launch check ran; hidden icons are switched off again"
 }
 
 check_relaunch() {
@@ -98,16 +139,12 @@ check_relaunch() {
   open "$path"
   sleep 5
   local failures
-  failures="$(log_since "$since" | grep -E "\[event=(activation\.failed|keeper\.gave-up)[] ]" || true)"
-  [[ -z "$failures" ]] || fail "a restriction failed after the relaunch:"$'\n'"$failures"
+  failures="$(log_since "$since" | grep -E "\[event=(switches\.failed|switches\.let-go|menubar\.stalled)[] ]" || true)"
+  [[ -z "$failures" ]] || fail "CapyBar lost track of the switch after the relaunch:"$'\n'"$failures"
   echo "Now look at the menu bar: $id's icon should not be there."
-  if log_since "$since" | grep -Eq "\[event=activation\.confirmed "; then
-    pass "the restriction was sent again and accepted after $id came back"
-  else
-    # Normal while another hidden app keeps running: the allowlist did not change, so
-    # nothing was sent. The log can't tell that apart from a relaunch CapyBar missed.
-    unknown "no restriction was sent after the relaunch and none failed; only the menu bar can tell"
-  fi
+  # The switch lives in the list and survives the relaunch, so there is usually nothing
+  # to write and nothing to log; only the menu bar can tell.
+  unknown "no failure, no let-go and no stall after the relaunch; only the menu bar can tell"
 }
 
 report() {
@@ -121,19 +158,22 @@ report() {
     capybar_running || echo "CapyBar is not running."
     exit 0
   fi
-  echo "$lines" | grep -E "\[event=(keeper|agent|activation|restriction)\." || true
+  echo "$lines" | grep -E "\[event=(agent|switches|reconcile|menubar)\." || true
   echo
-  local restored gaveup
-  restored="$(grep -Ec "\[event=keeper\.restored " <<<"$lines" || true)"
-  gaveup="$(grep -Ec "\[event=keeper\.gave-up " <<<"$lines" || true)"
-  echo "Restored: $restored, gave up: $gaveup"
-  (( gaveup == 0 )) || fail "CapyBar gave up at least once; icons may have stayed visible"
-  pass "every event that dropped the restriction was recovered"
+  local checks failed stalled
+  checks="$(grep -Ec "\[event=reconcile\.done " <<<"$lines" || true)"
+  failed="$(grep -Ec "\[event=switches\.failed " <<<"$lines" || true)"
+  stalled="$(grep -Ec "\[event=menubar\.stalled\]" <<<"$lines" || true)"
+  echo "Checks: $checks, failed reads or writes: $failed, stalls: $stalled"
+  (( failed == 0 )) || fail "reading or writing the list failed at least once; icons may have stayed visible"
+  (( stalled == 0 )) || fail "the menu bar stopped updating at least once"
+  pass "every event that touched the list was checked"
 }
 
 case "${1:-}" in
   agent) check_agent ;;
+  quit) check_quit ;;
   relaunch) check_relaunch "${2:-}" ;;
   report) report "${2:-30}" ;;
-  *) sed -n '2,17p' "$0"; exit 1 ;;
+  *) sed -n '2,18p' "$0"; exit 1 ;;
 esac

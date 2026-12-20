@@ -23,6 +23,8 @@ public struct MenuBarItem: Sendable, Hashable, Identifiable {
 /// One scan: every status item found plus apps whose icon only MenuBarAgent knows of.
 public struct MenuBarScan: Sendable {
     public let items: [MenuBarItem]
+    /// Only these processes actually have a place in the bar. Hidden apps can still publish AX items.
+    public let slotPIDs: Set<pid_t>?
     /// Apps whose icon is folded behind macOS's overflow arrow; nil when MenuBarAgent did
     /// not answer in time, so the caller can keep what it knew.
     public let folded: Set<String>?
@@ -42,7 +44,7 @@ public enum MenuBarScanner {
     /// Apps read in parallel, so a few hung apps cost one timeout, not one each.
     static let sweepWidth = 8
     /// The longest MenuBarAgent's windows are read in one scan. MenuBarAgent stops
-    /// answering while it applies a new allowlist, and its lane must not hold up the
+    /// answering while it lays the bar out again, and its lane must not hold up the
     /// sweep for one timeout per element. A healthy read takes about 15 ms.
     static let slotBudget: Duration = .milliseconds(500)
 
@@ -68,8 +70,9 @@ public enum MenuBarScanner {
             }
         }
         let swept = slots.withLock { $0.flatMap { $0 } }
-        let folded = agentPIDs.withLock { $0 }.map { foldedOwners(slotPIDs: $0, apps: apps, scanned: swept) }
-        return MenuBarScan(items: swept, folded: folded)
+        let slotPIDs = agentPIDs.withLock { $0 }
+        let folded = slotPIDs.map { foldedOwners(slotPIDs: $0, apps: apps, scanned: swept) }
+        return MenuBarScan(items: swept, slotPIDs: slotPIDs, folded: folded)
     }
 
     /// Apps with a place in MenuBarAgent's bar but no status item in the sweep: icons
@@ -97,7 +100,7 @@ public enum MenuBarScanner {
 
     /// Processes owning an element in MenuBarAgent's windows (one per display), or nil
     /// when MenuBarAgent is not running, does not answer or runs out of `slotBudget`.
-    static func agentSlotPIDs() -> Set<pid_t>? {
+    public static func agentSlotPIDs() -> Set<pid_t>? {
         guard let agentPID = MenuBarAgentWatch.currentPID() else { return nil }
         let root = application(agentPID)
         // MenuBarAgent always has a window per display: none means it did not answer.
@@ -154,6 +157,10 @@ public enum MenuBarScanner {
             MenuBarItem(bundleID: bundleID, pid: pid, index: index, label: label(of: element))
         }
     }
+
+    /// Whether the app publishes a status item now, drawn or not: a switched-off app keeps
+    /// its items in its own extras bar.
+    public static func publishesItems(pid: pid_t) -> Bool { !children(pid: pid).isEmpty }
 
     /// Polls one app until it publishes status items or `timeout` passes. An app whose
     /// item was created while hidden publishes it only once MenuBarAgent lays it out.

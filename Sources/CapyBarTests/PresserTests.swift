@@ -27,7 +27,8 @@ final class ScriptedEnvironment: PressEnvironment {
         return axResults.indices.contains(axPresses) ? axResults[axPresses] : (true, 0.01)
     }
 
-    func windowSnapshot(_ pid: pid_t) -> Set<CGWindowID> { [1, 2] }
+    var windows: Set<CGWindowID> = [1, 2]
+    func windowSnapshot(_ pid: pid_t) -> Set<CGWindowID> { windows }
 
     func menuWindows(
         _ pid: pid_t, anchor: CGRect, excluding: Set<CGWindowID>, timeout: TimeInterval
@@ -44,6 +45,33 @@ final class ScriptedEnvironment: PressEnvironment {
         return true
     }
     func waitUntilClosed(_ windows: Set<CGWindowID>, pid: pid_t) { closedWaits.append(windows) }
+
+    // In place (hidden item, not drawn)
+    /// Result of the in-place press: (success, seconds it blocked).
+    var inPlaceResult: (Bool, TimeInterval) = (true, 0.01)
+    /// Whether the app is in front before the press.
+    var frontmost = false
+    /// What showed after the in-place press; gets the timeout it was asked with.
+    var shownScript: (TimeInterval) -> ShownAfterPress = { _ in .nothing }
+    private(set) var inPlacePresses = 0
+    private(set) var shownTimeouts: [TimeInterval] = []
+    /// The `wasFrontmost` each look was given.
+    private(set) var shownFrontmost: [Bool] = []
+
+    func pressInPlace(_ item: MenuBarItem) -> (success: Bool, elapsed: TimeInterval) {
+        inPlacePresses += 1
+        return inPlaceResult
+    }
+    func isFrontmost(_ pid: pid_t) -> Bool { frontmost }
+    func shownAfterPress(
+        _ pid: pid_t, excluding: Set<CGWindowID>, wasFrontmost: Bool, timeout: TimeInterval
+    ) -> ShownAfterPress {
+        shownTimeouts.append(timeout)
+        shownFrontmost.append(wasFrontmost)
+        let new = windows.subtracting(excluding)
+        if !new.isEmpty { return .windows(new) }
+        return shownScript(timeout)
+    }
 }
 
 @MainActor
@@ -298,5 +326,144 @@ func presserTests() {
         check(
             outcome == .finished(.click) && env.axPresses == 0,
             "right-click menu that opens late is not pressed again on top")
+    }
+
+    section("ItemPresser: in place (hidden item, not drawn)")
+    do {
+        let env = ScriptedEnvironment()
+        env.shownScript = { _ in .windows(menu) }
+        check(ItemPresser.runInPlace(item, env: env) == .opened, "a popover shows: opened")
+        check(env.closedWaits == [menu], "waits for it to close")
+        check(env.inPlacePresses == 1 && env.axPresses == 0 && env.clicks.isEmpty, "one in-place press, no click")
+    }
+    do {
+        let env = ScriptedEnvironment()
+        env.inPlaceResult = (true, 2.0)
+        check(ItemPresser.runInPlace(item, env: env) == .opened, "a press that blocked tracked a menu: opened")
+        check(env.shownTimeouts == [0.1], "after a blocked press only a quick look")
+        check(env.inPlacePresses == 1, "never pressed twice")
+    }
+    do {
+        let env = ScriptedEnvironment()
+        env.inPlaceResult = (false, 60)
+        check(ItemPresser.runInPlace(item, env: env) == .noResponse, "blocked and failed: the app hangs")
+        check(env.inPlacePresses == 1, "a hung app is not pressed again")
+    }
+    do {
+        let env = ScriptedEnvironment()
+        guard case .nothingShown(let snapshot) = ItemPresser.runInPlace(item, env: env) else {
+            return check(false, "nothing shows: needs drawing first")
+        }
+        check(env.shownTimeouts == [1.0] && env.inPlacePresses == 1, "waits the open timeout once, one press")
+        check(env.closedWaits.isEmpty, "nothing to wait for")
+        env.windows.insert(99)
+        let late = ItemPresser.run(item, preferred: .accessibility, after: snapshot, env: env)
+        check(
+            late == .finished(.accessibility) && env.closedWaits == [menu],
+            "a late popover is tracked through the reveal")
+        check(env.inPlacePresses == 1 && env.axPresses == 0 && env.clicks.isEmpty, "one press total for a late window")
+    }
+    do {
+        let env = ScriptedEnvironment()
+        env.inPlaceResult = (false, 0.01)
+        guard case .nothingShown(let snapshot) = ItemPresser.runInPlace(item, env: env) else {
+            return check(false, "the press failed at once: nothing shown")
+        }
+        env.menuWindowScript = { _, _ in menu }
+        let retry = ItemPresser.run(item, preferred: .click, after: snapshot, env: env)
+        check(retry == .finished(.click) && env.clicks.count == 1, "a genuine miss still gets its revealed click")
+        check(env.shownTimeouts == [0, 0], "no waiting after a failed press or for the late check")
+    }
+    do {
+        let env = ScriptedEnvironment()
+        guard case .nothingShown(let snapshot) = ItemPresser.runInPlace(item, env: env) else {
+            return check(false, "the first press is still pending")
+        }
+        env.shownScript = { _ in .activated }
+        env.drawn = nil
+        let result = ItemPresser.run(item, preferred: .click, after: snapshot, env: env)
+        check(
+            result == .finished(.accessibility) && env.clicks.isEmpty,
+            "a late activation counts even if the icon never fits")
+    }
+    do {
+        let env = ScriptedEnvironment()
+        env.shownScript = { _ in .activated }
+        check(ItemPresser.runInPlace(item, env: env) == .opened, "the app came to the front: opened")
+    }
+    do {
+        let env = ScriptedEnvironment()
+        env.frontmost = true
+        guard case .nothingShown(let snapshot) = ItemPresser.runInPlace(item, env: env) else {
+            return check(false, "an app already in front shows nothing yet")
+        }
+        _ = ItemPresser.run(item, preferred: .accessibility, after: snapshot, env: env)
+        check(
+            env.shownFrontmost == [true, true],
+            "the late check knows the app was already in front, so being in front isn't taken as opened")
+    }
+    do {
+        let env = ScriptedEnvironment()
+        env.sameApp = false
+        check(ItemPresser.runInPlace(item, env: env) == .gone, "pid now belongs to another app: gone")
+        check(env.inPlacePresses == 0, "and nothing is pressed")
+    }
+
+    section("MenuBarGeometry.isShownWindow")
+    do {
+        let bar = CGRect(x: 0, y: 0, width: 1512, height: 30)
+        let external = CGRect(x: 1512, y: -200, width: 2560, height: 24)
+        let bars = [bar, external]
+        check(
+            MenuBarGeometry.isShownWindow(CGRect(x: 900, y: 31, width: 236, height: 258), alpha: 1, menuBars: bars),
+            "a menu 1 pt below the bar")
+        check(
+            MenuBarGeometry.isShownWindow(CGRect(x: 800, y: 26, width: 300, height: 400), alpha: 1, menuBars: bars),
+            "a popover whose arrow reaches 4 pt into a 30 pt bar")
+        let notched = [CGRect(x: 0, y: 0, width: 1512, height: 33)]
+        check(
+            MenuBarGeometry.isShownWindow(CGRect(x: 938, y: 27, width: 270, height: 99), alpha: 1, menuBars: notched),
+            "a popover whose arrow reaches 6 pt into the 33 pt bar of a Mac with a notch")
+        check(
+            MenuBarGeometry.isShownWindow(CGRect(x: 940, y: 28, width: 266, height: 96), alpha: 1, menuBars: notched),
+            "the same popover once it settles")
+        check(
+            !MenuBarGeometry.isShownWindow(CGRect(x: 800, y: 14, width: 300, height: 400), alpha: 1, menuBars: bars),
+            "a window starting in the bar's upper half is not something an item opened")
+        check(
+            !MenuBarGeometry.isShownWindow(CGRect(x: 800, y: 16, width: 300, height: 400), alpha: 1, menuBars: notched),
+            "nor in the upper half of a taller bar")
+        check(
+            !MenuBarGeometry.isShownWindow(CGRect(x: 0, y: 0, width: 1512, height: 982), alpha: 1, menuBars: bars),
+            "an overlay covering the bar is not a menu")
+        check(
+            !MenuBarGeometry.isShownWindow(CGRect(x: 900, y: 31, width: 1, height: 1), alpha: 1, menuBars: bars),
+            "a 1 by 1 point window shows nothing")
+        check(
+            !MenuBarGeometry.isShownWindow(CGRect(x: 900, y: 31, width: 236, height: 258), alpha: 0.01, menuBars: bars),
+            "a nearly transparent window shows nothing")
+        check(
+            !MenuBarGeometry.isShownWindow(CGRect(x: 900, y: 80, width: 236, height: 258), alpha: 1, menuBars: bars),
+            "a window far below the bar is not what the item opened")
+        check(
+            MenuBarGeometry.isShownWindow(CGRect(x: 3000, y: -175, width: 236, height: 258), alpha: 1, menuBars: bars),
+            "a menu under an external display's bar")
+        check(
+            !MenuBarGeometry.isShownWindow(CGRect(x: 3000, y: 31, width: 236, height: 258), alpha: 1, menuBars: [bar]),
+            "a window under no bar is not a menu")
+    }
+    do {
+        // External main display (macOS 27.2): the menu is listed off screen,
+        // inside an on-screen window 75 points larger on every side whose top is above the screen.
+        let bar = CGRect(x: 0, y: 0, width: 2560, height: 24)
+        let menu = CGRect(x: 1200, y: 25, width: 236, height: 258)
+        let listed = menu.insetBy(dx: -75, dy: -75)
+        check(
+            !MenuBarGeometry.isShownWindow(listed, alpha: 1, menuBars: [bar]), "the large listed window covers the bar")
+        let shown = MenuBarGeometry.shownFrame(listed, offScreen: [CGRect(x: 0, y: 0, width: 2, height: 2), menu])
+        check(shown == menu, "it is taken as the off-screen menu centred inside it")
+        check(MenuBarGeometry.isShownWindow(shown, alpha: 1, menuBars: [bar]), "which hangs from the bar")
+        let lopsided = CGRect(x: menu.minX - 10, y: menu.minY - 75, width: menu.width + 85, height: menu.height + 150)
+        check(MenuBarGeometry.shownFrame(lopsided, offScreen: [menu]) == lopsided, "uneven margins: kept as is")
     }
 }

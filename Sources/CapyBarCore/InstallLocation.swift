@@ -2,10 +2,10 @@ import Foundation
 
 /// Where CapyBar runs from, and whether that copy can hide icons.
 ///
-/// MenuBarAgent recognizes an allowlisted app by bundle ID only for the copy
-/// LaunchServices resolves for that ID, and only inside /Applications (on 27.2
-/// ~/Applications is ignored too). Any other copy would lose its own icon along with
-/// the ones it hides.
+/// One copy owns the "Allow in the Menu Bar" switches and CapyBar's record of them: the
+/// one in /Applications that LaunchServices resolves for its bundle ID. Another copy
+/// would share the settings and fight it, and a copy run from Downloads is translocated
+/// and may lose its grants.
 public enum InstallLocation {
 
     public static let applicationsFolder = "/Applications"

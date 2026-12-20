@@ -5,18 +5,10 @@ import QuartzCore
 /// A capybara standing three-quarters on, drawn in code so it stays sharp at any scale.
 /// `turn` swings the head from profile, looking left (0), to facing the viewer (1);
 /// `blink` closes the eyes (1 = shut); `shield` adds a checked shield badge on the
-/// capybara's back, cut out of it the way SF Symbols badge a glyph; `dot` draws the ring
-/// under the chin that frames the coloured microphone or camera dot (see `CaptureDotView`),
-/// which a template image can't draw itself.
+/// capybara's back, cut out of it the way SF Symbols badge a glyph.
 enum CapybaraIcon {
     static let size = NSSize(width: 20, height: 18)
-    /// Bottom-leading, under the chin and in front of the legs: clear of the head in every
-    /// pose and of the shield, so both can show at once. Top-left origin, like the drawing.
-    static let dotCenter = NSPoint(x: 3.6, y: 15.1)
-    static let dotRadius: CGFloat = 2.1
-    static let dotRing: CGFloat = 0.8
-
-    static func image(turn: CGFloat = 0, blink: CGFloat = 0, shield: Bool = false, dot: Bool = false) -> NSImage {
+    static func image(turn: CGFloat = 0, blink: CGFloat = 0, shield: Bool = false) -> NSImage {
         func point(_ x: CGFloat, _ y: CGFloat) -> NSPoint { NSPoint(x: x, y: y) }
         func mix(_ a: CGFloat, _ b: CGFloat, _ t: CGFloat) -> CGFloat { a + (b - a) * t }
         func oval(_ x: CGFloat, _ y: CGFloat, _ rx: CGFloat, _ ry: CGFloat) -> NSBezierPath {
@@ -64,16 +56,6 @@ enum CapybaraIcon {
             let nostril = mix(0.45, 0.42, t)
             oval(mix(2.35, 4.9, t), mix(6.85, 9.6, t), nostril, nostril).fill()
             oval(mix(5.8, 6.7, far), 9.6, 0.42 * far, 0.42 * far).fill()
-            if dot {
-                // A disc in the capybara's colour that shows as a ring around the coloured
-                // dot, which alone is hard to see on a light menu bar, with the shield's
-                // 1 pt gap around it.
-                let ring = dotRadius + dotRing
-                oval(dotCenter.x, dotCenter.y, ring + 1, ring + 1).fill()
-                NSGraphicsContext.current?.compositingOperation = .sourceOver
-                oval(dotCenter.x, dotCenter.y, ring, ring).fill()
-                NSGraphicsContext.current?.compositingOperation = .destinationOut
-            }
 
             if shield {
                 // A 1 pt knockout around the badge, the smallest gap that survives 1x.
@@ -167,20 +149,7 @@ final class CapybaraIconAnimator {
         }
     }
 
-    /// The microphone or camera dot, shown while an app uses one.
-    var dot: CaptureStatus.Dot? {
-        didSet {
-            guard dot != oldValue else { return }
-            showDot()
-            redraw()
-        }
-    }
-
     private weak var button: NSStatusBarButton?
-    private var dotView: CaptureDotView?
-    /// Keeps the frame observer removable: NotificationCenter holds a block observer
-    /// until it is removed with this token.
-    private var frameObserver: NSObjectProtocol?
     private var timer: Timer?
     private var facing = false
     private var turn: CGFloat = 0
@@ -190,17 +159,9 @@ final class CapybaraIconAnimator {
     init(button: NSStatusBarButton) {
         self.button = button
         button.image = CapybaraIcon.image(shield: shield)
-        // The image stays centred when the menu bar resizes the button; the dot follows it.
-        button.postsFrameChangedNotifications = true
-        frameObserver = NotificationCenter.default.addObserver(
-            forName: NSView.frameDidChangeNotification, object: button, queue: .main
-        ) { [weak self] _ in
-            MainActor.assumeIsolated { self?.placeDot() }
-        }
     }
 
     isolated deinit {
-        if let frameObserver { NotificationCenter.default.removeObserver(frameObserver) }
         timer?.invalidate()
     }
 
@@ -239,52 +200,21 @@ final class CapybaraIconAnimator {
         if finished {
             stop()
         } else {
-            button?.image = CapybaraIcon.image(turn: turn, blink: blink, shield: shield, dot: dot != nil)
+            button?.image = CapybaraIcon.image(turn: turn, blink: blink, shield: shield)
         }
     }
 
     /// Draws the icon as it stands now; a running animation does it on its next frame.
     private func redraw() {
         guard timer == nil else { return }
-        button?.image = CapybaraIcon.image(turn: turn, shield: shield, dot: dot != nil)
-    }
-
-    /// The dot is a view over the button, so the capybara stays a template image that
-    /// the menu bar tints like every other icon.
-    private func showDot() {
-        guard let button else { return }
-        guard let dot else {
-            dotView?.removeFromSuperview()
-            dotView = nil
-            return
-        }
-        let view = dotView ?? CaptureDotView()
-        view.color = dot.color
-        if view.superview == nil { button.addSubview(view) }
-        dotView = view
-        placeDot()
-    }
-
-    /// Over the ring in the image, wherever the button draws it (normally centred).
-    private func placeDot() {
-        guard let button, let view = dotView else { return }
-        let size = CapybaraIcon.size
-        let image =
-            button.cell?.imageRect(forBounds: button.bounds)
-            ?? NSRect(
-                x: button.bounds.midX - size.width / 2, y: button.bounds.midY - size.height / 2,
-                width: size.width, height: size.height)
-        let center = CapybaraIcon.dotCenter
-        let y = button.isFlipped ? image.minY + center.y : image.maxY - center.y
-        let r = CapybaraIcon.dotRadius
-        view.frame = NSRect(x: image.minX + center.x - r, y: y - r, width: r * 2, height: r * 2)
+        button?.image = CapybaraIcon.image(turn: turn, shield: shield)
     }
 
     private func stop() {
         timer?.invalidate()
         timer = nil
         turn = facing ? 1 : 0
-        button?.image = CapybaraIcon.image(turn: turn, shield: shield, dot: dot != nil)
+        button?.image = CapybaraIcon.image(turn: turn, shield: shield)
     }
 
     /// Overshoots a little and settles back, so the turn has some life.
@@ -297,40 +227,4 @@ final class CapybaraIconAnimator {
     private static func easeInOut(_ x: CGFloat) -> CGFloat {
         x < 0.5 ? 2 * x * x : 1 - pow(-2 * x + 2, 2) / 2
     }
-}
-
-extension CaptureStatus.Dot {
-    /// Like macOS's own indicator: green for the camera, orange for the microphone. The
-    /// dot on the capybara and the panel's row use it.
-    var color: NSColor {
-        switch self {
-        case .camera: .systemGreen
-        case .microphone: .systemOrange
-        }
-    }
-}
-
-/// The coloured microphone or camera dot over the capybara. It redraws its colour when the
-/// appearance changes and lets clicks through to the button.
-private final class CaptureDotView: NSView {
-    var color = NSColor.systemOrange {
-        didSet { needsDisplay = true }
-    }
-
-    init() {
-        super.init(frame: .zero)
-        wantsLayer = true
-        setAccessibilityElement(false)
-    }
-
-    required init?(coder: NSCoder) { nil }
-
-    override var wantsUpdateLayer: Bool { true }
-
-    override func updateLayer() {
-        layer?.backgroundColor = color.cgColor
-        layer?.cornerRadius = bounds.width / 2
-    }
-
-    override func hitTest(_ point: NSPoint) -> NSView? { nil }
 }

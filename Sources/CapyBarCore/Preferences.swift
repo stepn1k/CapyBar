@@ -16,17 +16,28 @@ public final class Preferences {
         package static let iconless = "iconlessBundleIDs"
         package static let hotkey = "hotkey"
         package static let showsVPNStatus = "showsVPNStatus"
+        /// Entry key → `SwitchState` raw value: the switches CapyBar turned off.
+        package static let switchLedger = "switchedOffEntries"
+        package static let listBookmark = "allowListBookmark"
     }
 
     /// Upper bounds so a corrupted or hand-edited plist cannot blow up memory or the
-    /// allowlist we send to MenuBarAgent.
-    static let maxEntries = 5_000
-    static let maxIDLength = 255
+    /// number of switches CapyBar turns off.
+    public nonisolated static let maxEntries = 5_000
+    nonisolated static let maxIDLength = 255
 
     private let defaults: UserDefaults
 
-    public init(defaults: UserDefaults = .standard) {
+    /// Writes the settings to disk and reports whether that worked. The ledger is flushed
+    /// before every write to the list. Tests replace it to simulate a failing disk.
+    package var synchronize: @MainActor () -> Bool
+
+    /// - Parameter domain: the defaults domain `defaults` reads, so it can be flushed; nil
+    ///   for `.standard` means the app's own.
+    public init(defaults: UserDefaults = .standard, domain: String? = nil) {
         self.defaults = defaults
+        let domain = domain ?? (defaults === UserDefaults.standard ? Bundle.main.bundleIdentifier : nil)
+        synchronize = { domain.map { CFPreferencesAppSynchronize($0 as CFString) } ?? true }
         defaults.register(defaults: [
             Key.hideNewApps: true, Key.showsVPNStatus: true,
         ])
@@ -108,6 +119,41 @@ public final class Preferences {
         set { defaults.set(Self.uniqueValidIDs(newValue), forKey: Key.appOrder) }
     }
 
+    /// The switches CapyBar turned off in the "Allow in the Menu Bar" list, so they can be
+    /// put back after a quit, a crash or an uninstall. Invalid keys are dropped; a state that
+    /// can't be read counts as `.off`, so the entry is still CapyBar's and is put back. Never
+    /// truncated: `SwitchPlan` keeps it under `maxEntries`.
+    public var switchLedger: SwitchLedger {
+        get {
+            let raw = defaults.dictionary(forKey: Key.switchLedger) ?? [:]
+            var ledger = SwitchLedger()
+            for (key, value) in raw where Self.isValidBundleID(key) {
+                ledger.states[key] = (value as? String).flatMap(SwitchState.init(rawValue:)) ?? .off
+            }
+            return ledger
+        }
+        set {
+            if newValue.isEmpty {
+                defaults.removeObject(forKey: Key.switchLedger)
+            } else {
+                let valid = newValue.states.filter { Self.isValidBundleID($0.key) }
+                defaults.set(valid.mapValues(\.rawValue), forKey: Key.switchLedger)
+            }
+        }
+    }
+
+    /// A security-scoped bookmark of the list file the user picked.
+    public var listBookmark: Data? {
+        get { defaults.data(forKey: Key.listBookmark) }
+        set {
+            if let newValue {
+                defaults.set(newValue, forKey: Key.listBookmark)
+            } else {
+                defaults.removeObject(forKey: Key.listBookmark)
+            }
+        }
+    }
+
     public func preferredMethod(for bundleID: String) -> PressMethod {
         (defaults.dictionary(forKey: Key.preferredMethods)?[bundleID] as? String)
             .flatMap(PressMethod.init(rawValue:)) ?? .accessibility
@@ -125,7 +171,7 @@ public final class Preferences {
 
     // MARK: - Storage
 
-    public static func isValidBundleID(_ id: String) -> Bool {
+    public nonisolated static func isValidBundleID(_ id: String) -> Bool {
         !id.isEmpty && id.utf8.count <= maxIDLength
     }
 

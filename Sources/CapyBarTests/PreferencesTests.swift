@@ -3,6 +3,32 @@ import Foundation
 
 @MainActor
 func preferencesTests() {
+    section("Preferences: the record of switches and the list bookmark")
+    withTestDefaults { defaults, prefs in
+        check(prefs.switchLedger.isEmpty && prefs.listBookmark == nil, "nothing recorded at first")
+        let ledger = SwitchLedger(["a": .off, "b": .turningOff, "c": .turningOn])
+        prefs.switchLedger = ledger
+        check(Preferences(defaults: defaults).switchLedger == ledger, "the record survives a relaunch")
+        check(prefs.synchronize(), "and is flushed to disk")
+        defaults.set(
+            ["ok": "off", "": "off", "weird": "sideways", "num": 3] as [String: Any],
+            forKey: Preferences.Key.switchLedger)
+        check(
+            prefs.switchLedger == SwitchLedger(["ok": .off, "weird": .off, "num": .off]),
+            "damaged: invalid keys dropped, unreadable states count as off (CapyBar's, put back)")
+        defaults.set("not a dictionary", forKey: Preferences.Key.switchLedger)
+        check(prefs.switchLedger.isEmpty, "a value of the wrong type reads as empty, no crash")
+        let big = SwitchLedger(Dictionary(uniqueKeysWithValues: (0..<6_000).map { ("app.\($0)", SwitchState.off) }))
+        prefs.switchLedger = big
+        check(prefs.switchLedger.states.count == 6_000, "the record is never truncated")
+        prefs.switchLedger = SwitchLedger()
+        check(defaults.object(forKey: Preferences.Key.switchLedger) == nil, "an empty record is removed")
+        prefs.listBookmark = Data([1, 2, 3])
+        check(Preferences(defaults: defaults).listBookmark == Data([1, 2, 3]), "the bookmark is remembered")
+        prefs.listBookmark = nil
+        check(defaults.object(forKey: Preferences.Key.listBookmark) == nil, "and can be removed")
+    }
+
     section("Preferences")
     withTestDefaults { defaults, prefs in
         check(prefs.hideNewApps, "hideNewApps defaults to on")

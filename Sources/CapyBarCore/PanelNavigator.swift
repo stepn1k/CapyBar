@@ -9,16 +9,18 @@ import Foundation
 /// and closes the panel second.
 ///
 /// The arrows go on past the icons, as in a menu: the gear sits after the first row of
-/// icons, ↓ from the last row goes to the rows under them (camera and microphone, VPN,
-/// update) and, while settings are open, on into their rows; ↑ comes back. Tab and ⇧Tab
-/// jump between the same zones (`Zone`), as in a browser.
+/// icons, ↓ from the last row goes to the rows under them (Restart Menu Bar, VPN, update)
+/// and, while settings are open, on into their rows; ↑ comes back. Tab and ⇧Tab jump
+/// between the same zones (`Zone`), as in a browser.
 /// Return or Space presses the zone in focus. A held key presses only once.
 public struct PanelNavigator: Equatable, Sendable {
 
     /// The parts of the panel Tab and the arrows move between, in panel order. Settings
     /// stay last; a zone beside the gear must also be left out of `lowerZones`.
     public enum Zone: Equatable, Sendable {
-        case icons, capture, vpn, update, settings
+        case icons, vpn, update, settings
+        /// The row that offers to restart the menu bar when it stopped updating.
+        case restartMenuBar
         /// The buttons that stand in for the icons or sit under them: Hide Again while
         /// paused, Choose Apps… while nothing is hidden, Move to Applications.
         case resume, chooseApps, moveToApplications
@@ -32,7 +34,7 @@ public struct PanelNavigator: Equatable, Sendable {
         public var icons = false
         public var resume = false
         public var chooseApps = false
-        public var capture = false
+        public var restartMenuBar = false
         public var vpn = false
         public var update = false
         public var moveToApplications = false
@@ -47,7 +49,8 @@ public struct PanelNavigator: Equatable, Sendable {
         let all: [(Bool, Zone)] = [
             (shown.icons, .icons), (shown.resume, .resume), (shown.chooseApps, .chooseApps),
             (true, .settings),
-            (shown.capture, .capture), (shown.vpn, .vpn), (shown.update, .update),
+            (shown.restartMenuBar, .restartMenuBar),
+            (shown.vpn, .vpn), (shown.update, .update),
             (shown.moveToApplications, .moveToApplications),
             (shown.settings, .settingsRows),
         ]
@@ -206,8 +209,12 @@ public struct PanelNavigator: Equatable, Sendable {
         refilter(keeping: selectedTitle)
     }
 
-    /// The field reports its full text, excluding any uncommitted input.
-    public mutating func edit(_ text: String, isComposing: Bool = false) {
+    /// The field reports its full text, excluding any uncommitted input. Returns what the
+    /// field should show instead when the query had to leave something out (past
+    /// `maxQueryLength`, a control character): the field is redrawn only when the query
+    /// changes, and at the limit it doesn't. Nil while composing.
+    @discardableResult
+    public mutating func edit(_ text: String, isComposing: Bool = false) -> String? {
         self.isComposing = isComposing
         var clean = String(text.filter(Self.isPrintable).prefix(Self.maxQueryLength))
         if clean.allSatisfy(\.isWhitespace) { clean = "" }
@@ -215,11 +222,13 @@ public struct PanelNavigator: Equatable, Sendable {
             isSearchFieldOpen = true
             if !isOnIcons { focus = .icons }
         }
-        guard clean != query else { return }
+        let correction = isComposing || clean == text ? nil : clean
+        guard clean != query else { return correction }
         // Editing selects a new match even if the previously focused row disappeared.
         lostFocus = false
         query = clean
         refilter(keeping: nil)
+        return correction
     }
 
     public func sendsToField(_ route: PanelKeyRoute) -> Bool {

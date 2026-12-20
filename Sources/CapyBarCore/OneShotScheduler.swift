@@ -1,6 +1,6 @@
-/// Runs an action once, after a delay. The restriction's reply timeout and the keeper's
-/// resends use it: production waits with `Task.sleep`, and tests move time themselves,
-/// so they check what happens in which order without waiting.
+/// Runs an action once, after a delay. The list's rechecks, the stall check and the file
+/// watch's reopening use it: production waits with `Task.sleep`, and tests move time
+/// themselves, so they check what happens in which order without waiting.
 @MainActor
 package protocol OneShotScheduler: AnyObject {
     /// Runs `action` on the main actor after `delay`, unless cancelled first.

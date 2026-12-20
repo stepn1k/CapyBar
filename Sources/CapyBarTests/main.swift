@@ -1,14 +1,13 @@
 import Foundation
 
-// `swift run CapyBarTests` runs every suite; `swift run CapyBarTests clock vpn` runs the
+// `swift run CapyBarTests` runs every suite; `swift run CapyBarTests switch vpn` runs the
 // suites whose names contain one of the words. Exit code 0 means every check passed.
 
 /// Every suite, in the order they run. A new `func …Tests()` in this folder must be
 /// listed here: the full run fails if one is missing.
-let suites: [(name: String, run: @MainActor () async -> Void)] = [
+let suites: [(name: String, run: @MainActor () -> Void)] = [
     ("allowlistTests", { allowlistTests() }),
     ("missingIconTests", { missingIconTests() }),
-    ("roomTests", { roomTests() }),
     ("installLocationTests", { installLocationTests() }),
     ("preferencesTests", { preferencesTests() }),
     ("presserTests", { presserTests() }),
@@ -24,13 +23,14 @@ let suites: [(name: String, run: @MainActor () async -> Void)] = [
     ("keyboardTests", { keyboardTests() }),
     ("panelNotesTests", { panelNotesTests() }),
     ("vpnTests", { vpnTests() }),
-    ("captureTests", { captureTests() }),
-    ("captureWatchTests", { captureWatchTests() }),
-    ("clockTests", { clockTests() }),
-    ("clockRestrictionTests", { clockRestrictionTests() }),
     ("menuBarAgentWatchTests", { menuBarAgentWatchTests() }),
-    ("restrictionTests", { await restrictionTests() }),
-    ("reliabilityTests", { await reliabilityTests() }),
+    ("reliabilityTests", { reliabilityTests() }),
+    ("trackedApplicationsTests", { trackedApplicationsTests() }),
+    ("listAccessTests", { listAccessTests() }),
+    ("switchPlanTests", { switchPlanTests() }),
+    ("menuBarSwitchesTests", { menuBarSwitchesTests() }),
+    ("menuBarStallTests", { menuBarStallTests() }),
+    ("shownRowsTests", { shownRowsTests() }),
 ]
 
 /// Suite functions declared in this folder's files: top-level, non-private `func …Tests()`.
@@ -56,7 +56,7 @@ if selected.isEmpty {
     exit(1)
 }
 
-for suite in selected { await suite.run() }
+for suite in selected { suite.run() }
 
 if filters.isEmpty {
     section("Test harness")

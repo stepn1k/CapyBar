@@ -19,16 +19,16 @@ scripts/bundle.sh --install
 open /Applications/CapyBar.app
 ```
 
-`--install` quits CapyBar and replaces the copy in /Applications, also one you installed from a release. CapyBar hides icons only when it runs from there. Your build is ad-hoc signed, so macOS treats it as a new app: the script resets CapyBar's permissions, and you grant Accessibility again after each build. If the reset fails, remove the old CapyBar entry in System Settings › Privacy & Security › Accessibility by hand. To go back to the release, install it again from [Releases](https://github.com/stepn1k/CapyBar/releases/latest).
+`--install` quits CapyBar and replaces the copy in /Applications, also one you installed from a release. CapyBar hides icons only when it runs from there. Your build is ad-hoc signed, so macOS treats it as a new app: the script resets CapyBar's permissions, and you grant Accessibility again after each build (and may need to choose the menu bar list again). If the reset fails, remove the old CapyBar entry in System Settings › Privacy & Security › Accessibility by hand. To go back to the release, install it again from [Releases](https://github.com/stepn1k/CapyBar/releases/latest).
 
-Hold Option while launching CapyBar to start with every icon visible.
+Hold Option while launching CapyBar to start with every icon visible: it switches back on every app it switched off in System Settings › Menu Bar.
 
 ## Changing the code
 
 Read [AGENTS.md](AGENTS.md) first: where things live, the rules and the done checklist. [How it works](docs/HOW_IT_WORKS.md) explains the approach. A pull request can't be merged if it breaks one of these rules:
 
-- If CapyBar quits or fails, every icon shows again.
-- Accessibility is the only permission.
+- If CapyBar quits, every app it switched off is switched back on, and the next launch puts things right after a crash.
+- Accessibility is the only permission, plus the one menu bar list file the user picks.
 - No network except the opt-in update check. No analytics.
 - No code from GPL projects (for example Ice). Your contribution is under the [MIT license](LICENSE).
 
@@ -49,7 +49,7 @@ Push a branch to your fork and open a pull request against `main`. In the descri
 - what changes for people who use CapyBar, and the issue or discussion it comes from;
 - how you tested it on your Mac;
 - for changes to the UI, a screenshot or a short GIF;
-- for changes to hiding, the result of `scripts/check-reliability.sh agent` (see [Reliability](docs/RELIABILITY.md)), or that you didn't run it.
+- for changes to hiding, the result of `scripts/check-reliability.sh agent` and `quit` (see [Reliability](docs/RELIABILITY.md)), or that you didn't run them.
 
 Leave the version in `Resources/Info.plist` and `Casks/capybar.rb` as they are: the maintainer and the release workflow set them.
 
