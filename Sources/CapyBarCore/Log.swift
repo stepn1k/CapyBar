@@ -20,6 +20,10 @@ package enum LogEvent: String, CaseIterable, Sendable {
     case switchesApplied = "switches.applied"
     /// Every switch CapyBar turned off is back on (`n=`, `complete=`).
     case switchesRestored = "switches.restored"
+    /// Entries CapyBar switched back on were seen applied (`n=`).
+    case switchesShown = "switches.shown"
+    /// MenuBarAgent wrote its stale "off" over entries CapyBar had switched back on (`n=`).
+    case switchesStale = "switches.stale"
     /// The user switched apps back on in System Settings; CapyBar shows them (`n=`).
     case switchesLetGo = "switches.let-go"
     /// Hidden apps MenuBarAgent hasn't listed yet, so their icons still show (`n=`).
@@ -34,6 +38,8 @@ package enum LogEvent: String, CaseIterable, Sendable {
     case reconcileDone = "reconcile.done"
     /// Switched-off items stayed in the menu bar: MenuBarAgent stopped applying changes.
     case menuBarStalled = "menubar.stalled"
+    /// Items switched back on didn't come back: MenuBarAgent stopped applying changes (`n=`).
+    case menuBarNotShown = "menubar.not-shown"
     /// The user restarted the menu bar from the panel (`ok=`).
     case menuBarRestart = "menubar.restart"
 

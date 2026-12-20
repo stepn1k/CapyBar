@@ -138,3 +138,10 @@ final class FakeAllowListStore: AllowListStore {
         value = listData(list)
     }
 }
+
+/// No record holds a switch off: the ledger is empty or has only entries CapyBar switched
+/// back on and still watches (`released`).
+@MainActor
+func holdsNothingOff(_ prefs: Preferences) -> Bool {
+    prefs.switchLedger.states.values.allSatisfy { $0 == .released }
+}

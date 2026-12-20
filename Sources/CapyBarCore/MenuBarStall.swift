@@ -35,6 +35,32 @@ public enum MenuBarStall {
         let unlisted = Set(unlistedRunning.filter { slots.contains($0.key) }.values)
         return unlisted.isEmpty ? .fine : .unlisted(unlisted)
     }
+
+    /// What a check after switching entries back on found.
+    public enum ShownVerdict: Equatable, Sendable {
+        /// MenuBarAgent didn't answer, or nothing could be checked: no claim either way.
+        case unknown
+        /// Keys with a drawn item (`shown`), and keys none of whose items came back
+        /// (`missing`). A key with nothing to check is in neither.
+        case checked(shown: Set<String>, missing: Set<String>)
+    }
+
+    /// - Parameters:
+    ///   - expected: per entry key just switched back on, the running processes of its
+    ///     apps that publish a status item (so should get a slot once MenuBarAgent applies
+    ///     the switch). One of them with a slot is enough: an entry often switches a helper
+    ///     while the app it is keyed by draws nothing.
+    ///   - slots: `MenuBarScanner.agentSlotPIDs()`, nil when MenuBarAgent didn't answer.
+    public static func evaluateShown(expected: [String: Set<pid_t>], slots: Set<pid_t>?) -> ShownVerdict {
+        let checkable = expected.filter { !$0.value.isEmpty }
+        guard !checkable.isEmpty, let slots else { return .unknown }
+        var shown: Set<String> = []
+        var missing: Set<String> = []
+        for (key, pids) in checkable {
+            if pids.isDisjoint(with: slots) { missing.insert(key) } else { shown.insert(key) }
+        }
+        return .checked(shown: shown, missing: missing)
+    }
 }
 
 /// One pending stall check at a time. A newer switch-off adds its keys to the waiting

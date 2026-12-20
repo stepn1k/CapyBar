@@ -37,6 +37,7 @@ At every launch, and after each event in [Reliability](RELIABILITY.md), CapyBar 
 - An entry it switched off and you still hide stays off; one you no longer hide is switched on.
 - An entry it switched off that is on now was switched back on by you in System Settings. That is your choice: CapyBar lets it go and shows the app in the menu bar again.
 - A record whose entry is gone stays, marked `gone`, since MenuBarAgent lists removed entries again. If it lists the entry again on (a new entry is allowed by default), that isn't your choice: an app you still hide is switched off again.
+- An entry CapyBar switched back on stays in the record, marked `released`, until its icon is seen in the menu bar (see below). If it reads off again before that, MenuBarAgent wrote its stale copy back, not you: CapyBar switches it on again. Once the icon was seen, an "off" is yours as usual.
 
 Quit (also logout, restart, `kill` and the like), **Show All Icons**, an Option-held launch and Uninstall switch back on everything CapyBar switched off. A crash or force quit can't be caught: the icons stay hidden until CapyBar starts again and puts the list right from its record. Without CapyBar, the same switches in System Settings › Menu Bar bring them back.
 
@@ -47,6 +48,8 @@ An app has an entry once MenuBarAgent lists it, usually as soon as its item firs
 ### When the menu bar stops following the list
 
 MenuBarAgent can stop applying changes until it is restarted: the file has the new value and every item stays. A switched-off item has no place left in MenuBarAgent's own windows (a folded one still has), so 1.5 s after switching apps off CapyBar asks MenuBarAgent through Accessibility which processes still have one. If a switched-off app does, the panel offers **Restart Menu Bar**. Only a click on it restarts MenuBarAgent; launchd starts it again at once.
+
+The same happens the other way: the file says "on" and the icon doesn't come back. Worse, a stalled MenuBarAgent writes its stale "off" back to the file when it next saves the list (as it starts tracking a new app), which looks like the user's own choice (seen on 27.3, December 2026). So 1.5 s after switching apps back on (showing an app, **Show All Icons**, at launch and after MenuBarAgent restarts), CapyBar checks that each app that publishes a status item has a place again. A drawn icon, or a later switch-off that MenuBarAgent applied, ends the `released` record; an app without a place gets the same panel row. A Quit you chose waits for this check and, if icons didn't come back, offers to restart the menu bar before quitting; Uninstall stops and shows everything until you restart it from the panel. After a logout or `kill` the record stays and the next launch checks.
 
 ## Permission
 

@@ -29,6 +29,9 @@ public final class MenuBarSwitches {
         public var switchedOff: Set<String> = []
         /// Entry keys this call switched on (confirmed by the read-back).
         public var switchedOn: Set<String> = []
+        /// Keys of `switchedOn` that were CapyBar's records: now `released` until the caller
+        /// sees their items drawn (`confirmShown`).
+        public var released: Set<String> = []
         /// Ledger keys the user switched back on in System Settings.
         public var letGoKeys: Set<String> = []
         /// Bundle IDs to take out of CapyBar's hidden set because of `letGoKeys`: the hidden
@@ -220,7 +223,13 @@ public final class MenuBarSwitches {
                 if ledger.states[key] != nil { ledger.states[key] = .off }
             } else if state == true {
                 if plan.turnOn.contains(key) { outcome.switchedOn.insert(key) }
-                ledger.states[key] = nil
+                // CapyBar's own record: watched until MenuBarAgent is seen to apply it.
+                if ledger.states[key] == .turningOn {
+                    ledger.states[key] = .released
+                    outcome.released.insert(key)
+                } else {
+                    ledger.states[key] = nil
+                }
             }
         }
         if ledger != plan.pending {
@@ -254,18 +263,39 @@ public final class MenuBarSwitches {
         return (complete, outcome.letGo)
     }
 
-    /// Whether no record names an entry the list still has (dormant records don't count).
-    /// Without a readable list that is known only when the record is empty.
+    /// Whether no record names an entry the list still has off (dormant and released
+    /// records don't count). Without a readable list that is known only when no such
+    /// record is left.
     private var isRestored: Bool {
-        let ledger = prefs.switchLedger
-        guard !ledger.isEmpty else { return true }
+        let held = Set(prefs.switchLedger.states.filter { $0.value != .released }.keys)
+        guard !held.isEmpty else { return true }
         guard let list = load(restoring: true) else { return false }
-        return ledger.keys.isDisjoint(with: list.keyedBundleIDs)
+        return held.isDisjoint(with: list.keyedBundleIDs)
     }
 
     /// Records of switches CapyBar turned off that the list may still have off: not
-    /// counting those whose entry is gone.
-    public var hasSwitchesOff: Bool { ledger.states.values.contains { $0 != .gone } }
+    /// counting those whose entry is gone or that CapyBar switched back on.
+    public var hasSwitchesOff: Bool { ledger.states.values.contains { $0 != .gone && $0 != .released } }
+
+    // MARK: - Switched back on
+
+    /// Entries CapyBar switched back on that MenuBarAgent hasn't been seen to apply yet.
+    public var releasedKeys: Set<String> { Set(ledger.states.filter { $0.value == .released }.keys) }
+
+    /// The items of these released entries were seen drawn, or MenuBarAgent was seen to
+    /// apply a later change or restarted: it applied them, so their records end. Keys in
+    /// any other state are left alone.
+    public func confirmShown(_ keys: Set<String>) {
+        var ledger = prefs.switchLedger
+        let done = keys.filter { ledger.states[$0] == .released }
+        guard !done.isEmpty else { return }
+        for key in done { ledger.states[key] = nil }
+        prefs.switchLedger = ledger
+        _ = prefs.synchronize()
+        logger.info(
+            "switched back on and applied: \(done.count, privacy: .public) \(LogEvent.switchesShown.tag("n=\(done.count)"), privacy: .public)"
+        )
+    }
 
     // MARK: - Questions about the list
 
@@ -342,6 +372,11 @@ public final class MenuBarSwitches {
     }
 
     private func log(_ plan: SwitchPlan) {
+        if !plan.stale.isEmpty {
+            logger.error(
+                "MenuBarAgent switched off again what CapyBar switched on: \(plan.stale.sorted(), privacy: .public) \(LogEvent.switchesStale.tag("n=\(plan.stale.count)"), privacy: .public)"
+            )
+        }
         if !plan.letGo.isEmpty {
             logger.info(
                 "switched on in System Settings: \(plan.letGo.sorted(), privacy: .public) \(LogEvent.switchesLetGo.tag("n=\(plan.letGo.count)"), privacy: .public)"

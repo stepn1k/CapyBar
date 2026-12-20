@@ -63,7 +63,9 @@ func menuBarSwitchesTests() {
         check(again.covered == ["com.one", "com.outer", "com.helper"], "what the wanted switches cover")
         switches.apply(hide: ["com.one"], intent: ["com.one"])
         check(store.writes == 2 && store.isAllowed("com.outer") == true, "showing the helper switches its entry on")
-        check(prefs.switchLedger == SwitchLedger(["com.one": .off]), "and forgets it")
+        check(
+            prefs.switchLedger == SwitchLedger(["com.one": .off, "com.outer": .released]),
+            "and watches it until it is seen drawn")
     }
 
     section("MenuBarSwitches: questions about the list")
@@ -152,7 +154,7 @@ func menuBarSwitchesTests() {
         store.value = listData(store.raw + added)
         let outcome = switches.apply(hide: ["com.one", "com.two"], intent: ["com.one", "com.two"])
         check(outcome.failed && outcome.switchedOn == ["com.one", "com.two"], "hiding stops, CapyBar's switches go on")
-        check(prefs.switchLedger.isEmpty && !switches.hasSwitchesOff, "the record is empty")
+        check(holdsNothingOff(prefs) && !switches.hasSwitchesOff, "the record holds nothing off")
         if case .unsupported = switches.status {
             check(true, "status: unsupported")
         } else {
@@ -186,7 +188,7 @@ func menuBarSwitchesTests() {
         let restored = switches.restoreAll()
         check(restored.complete, "Quit switches both duplicates on")
         check(store.entries.filter { $0.bundleID == "com.one" }.allSatisfy(\.isAllowed), "none left off")
-        check(prefs.switchLedger.isEmpty, "the record is empty")
+        check(holdsNothingOff(prefs), "the record holds nothing off")
     }
 
     section("MenuBarSwitches: an entry listed again")
@@ -368,7 +370,9 @@ func menuBarSwitchesTests() {
         let wanted: Set<String> = ["com.one", "com.two"]
         let outcome = switches.apply(hide: wanted, intent: wanted)
         check(outcome.failed && outcome.switchedOn == ["com.one"], "a fresh format issue triggers restoration")
-        check(store.isAllowed("com.two") == true && prefs.switchLedger.isEmpty, "the pending turn-off was discarded")
+        check(
+            store.isAllowed("com.two") == true && holdsNothingOff(prefs) && prefs.switchLedger.states["com.two"] == nil,
+            "the pending turn-off was discarded")
         check(switches.status == .unsupported("entry 13 has no Boolean isAllowed"), "the panel sees the format issue")
     }
     withTestDefaults { _, prefs in
@@ -382,6 +386,44 @@ func menuBarSwitchesTests() {
         check(switches.status == .unsupported(TrackedApplications.FormatError.notData.description), "status is current")
     }
 
+    section("MenuBarSwitches: MenuBarAgent writes a stale off back")
+    withTestDefaults { _, prefs in
+        let store = FakeAllowListStore(standardList())
+        let switches = make(store, prefs)
+        switches.apply(hide: ["com.one", "com.two"], intent: ["com.one", "com.two"])
+        let restored = switches.restoreAll(intent: ["com.one", "com.two"])
+        check(restored.complete, "Quit or Show All: complete")
+        check(
+            switches.releasedKeys == ["com.one", "com.two"] && !switches.hasSwitchesOff, "both watched, none held off")
+        // MenuBarAgent never applied it and writes its own copy back as it tracks a new app.
+        store.set("com.one", allowed: false)
+        store.add("com.new")
+        let outcome = switches.apply(hide: [], intent: [])
+        check(outcome.switchedOn == ["com.one"] && outcome.letGo.isEmpty, "the stale off is switched on again")
+        check(outcome.released == ["com.one"] && switches.releasedKeys == ["com.one", "com.two"], "still watched")
+        switches.confirmShown(["com.one", "com.two", "com.users"])
+        check(prefs.switchLedger.isEmpty, "seen drawn: the records end")
+        store.set("com.one", allowed: false)
+        let users = switches.apply(hide: [], intent: [])
+        check(
+            !users.failed && users.switchedOn.isEmpty && store.isAllowed("com.one") == false,
+            "then an off is the user's")
+    }
+    withTestDefaults { _, prefs in
+        let store = FakeAllowListStore(standardList())
+        let switches = make(store, prefs)
+        switches.apply(hide: ["com.one"], intent: ["com.one"])
+        switches.apply(hide: [], intent: ["com.one"])
+        switches.apply(hide: ["com.one"], intent: ["com.one"])
+        check(prefs.switchLedger == SwitchLedger(["com.one": .off]), "hidden again: off, recorded as before")
+        switches.confirmShown(["com.one"])
+        check(prefs.switchLedger == SwitchLedger(["com.one": .off]), "confirming never drops an off record")
+        let forced = switches.apply(hide: [], intent: [], forceOn: ["com.users"])
+        check(
+            forced.switchedOn.contains("com.users") && !forced.released.contains("com.users"),
+            "the user's own switch is never watched")
+    }
+
     section("MenuBarSwitches: restoring")
     withTestDefaults { _, prefs in
         let store = FakeAllowListStore(standardList())
@@ -389,7 +431,9 @@ func menuBarSwitchesTests() {
         switches.apply(hide: ["com.one", "com.users"], intent: ["com.one", "com.users"])
         let restored = switches.restoreAll(intent: ["com.one", "com.users"])
         check(restored.complete && restored.letGo.isEmpty, "quit: everything CapyBar switched off is back on")
-        check(store.isAllowed("com.one") == true && prefs.switchLedger.isEmpty, "the list and the record agree")
+        check(
+            store.isAllowed("com.one") == true && prefs.switchLedger == SwitchLedger(["com.one": .released]),
+            "the list and the record agree")
         check(store.isAllowed("com.users") == false, "the user's own switch stays off")
     }
     withTestDefaults { _, prefs in
@@ -415,7 +459,7 @@ func menuBarSwitchesTests() {
         store.remove("com.two")
         let restored = switches.restoreAll()
         check(restored.complete, "a record whose entry is gone doesn't make the restore fail")
-        check(prefs.switchLedger == SwitchLedger(["com.two": .gone]), "it stays, dormant")
+        check(prefs.switchLedger == SwitchLedger(["com.one": .released, "com.two": .gone]), "it stays, dormant")
     }
 
     section("MenuBarSwitches: crashes and relaunches")
@@ -456,7 +500,7 @@ func menuBarSwitchesTests() {
         let optionLaunch = make(store, Preferences(defaults: defaults))
         let outcome = optionLaunch.apply(hide: [], intent: ["com.one", "com.two"])
         check(outcome.switchedOn == ["com.one", "com.two"], "Option launch: every recorded switch back on")
-        check(prefs.switchLedger.isEmpty, "the record is empty")
+        check(holdsNothingOff(prefs), "the record holds nothing off")
     }
     withTestDefaults { defaults, prefs in
         // Crash, then the user switches an app on in System Settings, then an Option launch:

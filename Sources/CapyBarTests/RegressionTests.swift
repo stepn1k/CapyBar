@@ -181,7 +181,7 @@ func regressionTests() {
         session.setHidden(true, charlie)
         check(session.quit(), "quit restores completely")
         check(!session.isOff(bravo) && !session.isOff(charlie), "every icon is back after Quit")
-        check(prefs.switchLedger.isEmpty, "and the record is empty")
+        check(holdsNothingOff(prefs), "and the record holds nothing off")
         check(store.isAllowed(users) == false, "the user's own switched-off app stays off")
         let again = Session(store, prefs)
         check(again.hidden == [bravo, charlie], "the next launch remembers what is hidden")
@@ -211,7 +211,7 @@ func regressionTests() {
         store.set(charlie, allowed: true)
         let safe = Session(store, prefs, paused: true)
         check(!safe.isOff(bravo) && !safe.isOff(charlie), "every icon shows")
-        check(prefs.switchLedger.isEmpty, "the record is empty")
+        check(holdsNothingOff(prefs), "the record holds nothing off")
         check(safe.hidden == [bravo], "Charlie, switched on by the user meanwhile, left the cubby")
         safe.isPaused = false
         safe.apply()
@@ -252,7 +252,7 @@ func regressionTests() {
         session.beginReveal(helper)
         check(session.revealed == [helper, outer], "revealing a helper reveals its outer app's switch")
         check(!session.isOff(outer), "on while the menu is open")
-        check(prefs.switchLedger.isEmpty, "a crash now leaves it on: fail open")
+        check(holdsNothingOff(prefs), "a crash now leaves it on: fail open")
         session.endReveal()
         check(session.isOff(outer) && prefs.switchLedger == SwitchLedger([outer: .off]), "off again, recorded")
     }
@@ -266,7 +266,7 @@ func regressionTests() {
         session.isPaused = true
         session.apply()
         check(!session.isOff(alpha) && !session.isOff(bravo), "Show All Icons switches everything back on")
-        check(prefs.switchLedger.isEmpty && session.hidden == [alpha, bravo], "the cubby is kept")
+        check(holdsNothingOff(prefs) && session.hidden == [alpha, bravo], "the cubby is kept")
         session.isPaused = false
         session.apply()
         check(session.isOff(alpha) && session.isOff(bravo), "Hide Again switches them off")
@@ -333,7 +333,7 @@ func regressionTests() {
         session.endReveal()
         session.setHidden(false, outer)
         check(!session.isOff(outer) && session.isOff(users), "showing the app leaves the other owner off")
-        check(prefs.switchLedger.isEmpty && session.hidden.isEmpty, "no switches or hidden apps left")
+        check(holdsNothingOff(prefs) && session.hidden.isEmpty, "no switches or hidden apps left")
     }
     withTestDefaults { _, prefs in
         let store = list()
@@ -369,7 +369,7 @@ func regressionTests() {
         store.value = listData(store.raw + rawList([(bundleKey("com.example.new"), odd)]))
         session.apply()
         check(!session.isOff(alpha), "hiding stops and what CapyBar switched off comes back on")
-        check(prefs.switchLedger.isEmpty, "the record is empty")
+        check(holdsNothingOff(prefs), "the record holds nothing off")
         if case .unsupported = session.switches.status {
             check(true, "the panel says the list isn't supported")
         } else {
@@ -393,7 +393,7 @@ func regressionTests() {
         check(prefs.switchLedger == SwitchLedger([alpha: .off]), "the record is kept for the next launch")
         store.access = .granted
         let next = Session(store, prefs, paused: true)
-        check(!next.isOff(alpha) && prefs.switchLedger.isEmpty, "with access back, an Option launch restores it")
+        check(!next.isOff(alpha) && holdsNothingOff(prefs), "with access back, an Option launch restores it")
         check(next.isOff(alpha) == false && next.switches.status == .ready, "and hiding works again")
     }
 

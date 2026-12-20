@@ -91,6 +91,9 @@ check_quit() {
   while capybar_running; do
     sleep 1
     waited=$((waited + 1))
+    if log_since "$since" | grep -Eq "\[event=menubar\.not-shown "; then
+      fail "icons didn't come back after the restore: CapyBar's alert offers Restart Menu Bar"
+    fi
     (( waited < 10 )) || fail "CapyBar did not quit"
   done
   if log_since "$since" | grep -Eq "\[event=switches\.restored n=[0-9]+ complete=true\]"; then
@@ -100,7 +103,8 @@ check_quit() {
   else
     unknown "no restore was logged. Log:"$'\n'"$(log_since "$since")"
   fi
-  # Records of entries MenuBarAgent no longer lists stay on purpose, as "gone".
+  # Records of entries MenuBarAgent no longer lists stay on purpose, as "gone", and
+  # entries switched back on whose icons weren't seen yet, as "released".
   local record
   record="$(defaults read "$SUBSYSTEM" switchedOffEntries 2>/dev/null || true)"
   if grep -Eq '= *"?(off|turningOff|turningOn)"?;' <<<"$record"; then

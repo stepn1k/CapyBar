@@ -13,6 +13,12 @@ public enum SwitchState: String, Sendable, CaseIterable {
     /// re-created entry is allowed by default), that is not the user's choice, so the app is
     /// switched off again when still hidden in CapyBar.
     case gone
+    /// CapyBar switched the entry back on and the read-back confirmed it, but MenuBarAgent
+    /// hasn't been seen to apply it yet. MenuBarAgent can stop applying the list and later
+    /// write its stale "off" back, so until the item is seen drawn (or MenuBarAgent is
+    /// proven to apply changes, or restarts) an "off" here is MenuBarAgent's, not the
+    /// user's: the entry is switched on again.
+    case released
 }
 
 /// CapyBar's durable record of the entries it switched off, keyed by entry key (the bundle
@@ -41,8 +47,9 @@ public struct SwitchLedger: Equatable, Sendable {
 /// |---|---|---|---|
 /// | `turningOff` | the write never landed: forget (switched off again if wanted) | landed: as `off` | `gone` |
 /// | `off` | the user switched it on: let go | ours: kept if wanted, else switched on | `gone` |
-/// | `turningOn` | landed: forget | didn't land: as `off` | `gone` |
+/// | `turningOn` | landed: `released` | didn't land: as `off` | `gone` |
 /// | `gone` | listed again, on: forget (switched off again if wanted) | as `off` | `gone` |
+/// | `released` | kept until the caller confirms it drawn (switched off again if wanted) | MenuBarAgent wrote its stale value back: as `off` | forget |
 ///
 /// A `gone` record stays: MenuBarAgent lists removed entries again, and one that comes
 /// back off and is no longer wanted is switched on. A key listed twice with different
@@ -57,6 +64,9 @@ public struct SwitchPlan: Equatable, Sendable {
     public var forget: Set<String> = []
     /// Ledger keys the user switched back on (System Settings): no longer CapyBar's.
     public var letGo: Set<String> = []
+    /// `released` keys that read off again: MenuBarAgent wrote its stale value back. They
+    /// are CapyBar's again, so they go back on unless wanted off.
+    public var stale: Set<String> = []
     /// Wanted bundle IDs that MenuBarAgent hasn't listed yet: no entry is keyed by them or
     /// lists them among its item locations.
     public var unlisted: Set<String> = []
@@ -110,12 +120,20 @@ public struct SwitchPlan: Equatable, Sendable {
         let hasOff = { (key: String) in entries.contains { $0.bundleID == key && !$0.isAllowed } }
 
         var ours: Set<String> = []  // CapyBar's and off in the list (or dormant)
+        var released: Set<String> = []  // switched back on, not yet seen drawn
         for (key, recorded) in ledger.states {
             switch (recorded, state(key)) {
-            case (.turningOff, true), (.turningOn, true), (.gone, true):
+            case (.turningOff, true), (.gone, true):
                 plan.forget.insert(key)
+            case (.turningOn, true), (.released, true):
+                released.insert(key)
             case (.off, true):
                 plan.letGo.insert(key)
+            case (.released, nil):
+                plan.forget.insert(key)
+            case (.released, false):
+                plan.stale.insert(key)
+                ours.insert(key)
             case (_, false), (_, nil):
                 ours.insert(key)
             }
@@ -150,11 +168,15 @@ public struct SwitchPlan: Equatable, Sendable {
         var pending = SwitchLedger()
         for key in ours.subtracting(plan.turnOn) { pending.states[key] = listed.contains(key) ? .off : .gone }
         for key in plan.turnOn where ledger.states[key] != nil { pending.states[key] = .turningOn }
-        let room = max(0, maxEntries - pending.states.count)
-        let fresh = desired.filter(allowed).subtracting(plan.relock).filter { pending.states[$0] == nil }.sorted()
+        // Released records stay in the ledger, kept or switched off again: they take room too.
+        let room = max(0, maxEntries - pending.states.count - released.count)
+        let fresh = desired.filter(allowed).subtracting(plan.relock).subtracting(released)
+            .filter { pending.states[$0] == nil }.sorted()
         plan.overflow = Set(fresh.dropFirst(room))
         plan.turnOff = desired.filter(allowed).subtracting(plan.overflow).union(plan.relock)
         for key in plan.turnOff.subtracting(plan.relock) { pending.states[key] = .turningOff }
+        // Still on and not wanted: keep watching for MenuBarAgent's stale "off".
+        for key in released.subtracting(plan.turnOff) { pending.states[key] = .released }
         plan.forget.subtract(plan.turnOff)
         plan.coveredKeys = desired.subtracting(plan.overflow)
         plan.pending = pending

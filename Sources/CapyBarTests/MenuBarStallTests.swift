@@ -28,6 +28,22 @@ func menuBarStallTests() {
         MenuBarStall.evaluate(expectedGone: [:], unlistedRunning: [:], slots: nil) == .fine,
         "nothing to check: fine")
 
+    section("MenuBarStall.evaluateShown")
+    do {
+        let shown = MenuBarStall.evaluateShown(expected: ["a": [10], "b": [20, 21]], slots: [10, 21, 99])
+        check(shown == .checked(shown: ["a", "b"], missing: []), "a slot for one process of each entry: back")
+        let helper = MenuBarStall.evaluateShown(expected: ["docker": [1, 2]], slots: [2])
+        check(helper == .checked(shown: ["docker"], missing: []), "the helper's slot is enough for its entry")
+        let stalled = MenuBarStall.evaluateShown(expected: ["a": [10], "b": [20]], slots: [10])
+        check(stalled == .checked(shown: ["a"], missing: ["b"]), "no slot for any process: didn't come back")
+        let nothing = MenuBarStall.evaluateShown(expected: ["a": [], "b": []], slots: [10])
+        check(nothing == .unknown, "nothing that publishes an item: no claim")
+        let mixed = MenuBarStall.evaluateShown(expected: ["a": [10], "quiet": []], slots: [10])
+        check(mixed == .checked(shown: ["a"], missing: []), "an entry with nothing to look at is in neither")
+        check(
+            MenuBarStall.evaluateShown(expected: ["a": [10]], slots: nil) == .unknown, "MenuBarAgent silent: no claim")
+    }
+
     section("StallCheckSchedule")
     do {
         let clock = ManualClock()

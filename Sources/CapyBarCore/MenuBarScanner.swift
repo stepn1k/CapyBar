@@ -155,6 +155,10 @@ public enum MenuBarScanner {
         }
     }
 
+    /// Whether the app publishes a status item now, drawn or not: a switched-off app keeps
+    /// its items in its own extras bar.
+    public static func publishesItems(pid: pid_t) -> Bool { !children(pid: pid).isEmpty }
+
     /// Polls one app until it publishes status items or `timeout` passes. An app whose
     /// item was created while hidden publishes it only once MenuBarAgent lays it out.
     public static func waitForItems(pid: pid_t, bundleID: String, timeout: TimeInterval) -> [MenuBarItem] {

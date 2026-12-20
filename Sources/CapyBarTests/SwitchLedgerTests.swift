@@ -84,13 +84,42 @@ func switchPlanTests() {
     section("SwitchPlan: reconcile, ledger turningOn")
     do {
         let landed = plan([entry("a", true)], ledger: ["a": .turningOn], wanted: [])
-        check(landed.forget == ["a"] && landed.pending.isEmpty && landed.letGo.isEmpty, "landed: forgotten")
+        check(
+            landed.forget.isEmpty && landed.pending == SwitchLedger(["a": .released]) && landed.letGo.isEmpty
+                && !landed.writes,
+            "landed: released, watched until seen drawn")
         let failed = plan([entry("a", false)], ledger: ["a": .turningOn], wanted: [])
         check(failed.turnOn == ["a"] && failed.pending == SwitchLedger(["a": .turningOn]), "didn't land: on again")
         let wantedAgain = plan([entry("a", false)], ledger: ["a": .turningOn], wanted: ["a"])
         check(wantedAgain.pending == SwitchLedger(["a": .off]) && !wantedAgain.writes, "didn't land, wanted: as off")
         let gone = plan([], ledger: ["a": .turningOn], wanted: [])
         check(gone.pending == SwitchLedger(["a": .gone]), "entry gone: dormant")
+    }
+
+    section("SwitchPlan: reconcile, ledger released")
+    do {
+        let kept = plan([entry("a", true)], ledger: ["a": .released], wanted: [])
+        check(
+            kept.pending == SwitchLedger(["a": .released]) && !kept.writes && kept.letGo.isEmpty && kept.stale.isEmpty,
+            "on: kept, watched until seen drawn")
+        let stale = plan([entry("a", false)], ledger: ["a": .released], wanted: [])
+        check(
+            stale.stale == ["a"] && stale.turnOn == ["a"] && stale.pending == SwitchLedger(["a": .turningOn])
+                && stale.letGo.isEmpty,
+            "off again: MenuBarAgent's stale value, switched on again")
+        let staleWanted = plan([entry("a", false)], ledger: ["a": .released], wanted: ["a"])
+        check(
+            staleWanted.pending == SwitchLedger(["a": .off]) && !staleWanted.writes,
+            "off again while wanted: ours, as off")
+        let hideAgain = plan([entry("a", true)], ledger: ["a": .released], wanted: ["a"])
+        check(
+            hideAgain.turnOff == ["a"] && hideAgain.pending == SwitchLedger(["a": .turningOff]),
+            "hidden again: switched off and recorded")
+        let gone = plan([], ledger: ["a": .released], wanted: [])
+        check(gone.forget == ["a"] && gone.pending.isEmpty, "entry gone: nothing left to show, forgotten")
+        let full = plan(
+            [entry("a", true), entry("b", true)], ledger: ["a": .released], wanted: ["a", "b"], max: 1)
+        check(full.turnOff == ["a"] && full.overflow == ["b"], "a released record keeps its place in a full record")
     }
 
     section("SwitchPlan: what is not CapyBar's")
