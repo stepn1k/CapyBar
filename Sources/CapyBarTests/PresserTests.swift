@@ -49,11 +49,14 @@ final class ScriptedEnvironment: PressEnvironment {
     // In place (hidden item, not drawn)
     /// Result of the in-place press: (success, seconds it blocked).
     var inPlaceResult: (Bool, TimeInterval) = (true, 0.01)
+    /// Whether the app is in front before the press.
     var frontmost = false
     /// What showed after the in-place press; gets the timeout it was asked with.
     var shownScript: (TimeInterval) -> ShownAfterPress = { _ in .nothing }
     private(set) var inPlacePresses = 0
     private(set) var shownTimeouts: [TimeInterval] = []
+    /// The `wasFrontmost` each look was given.
+    private(set) var shownFrontmost: [Bool] = []
 
     func pressInPlace(_ item: MenuBarItem) -> (success: Bool, elapsed: TimeInterval) {
         inPlacePresses += 1
@@ -64,6 +67,7 @@ final class ScriptedEnvironment: PressEnvironment {
         _ pid: pid_t, excluding: Set<CGWindowID>, wasFrontmost: Bool, timeout: TimeInterval
     ) -> ShownAfterPress {
         shownTimeouts.append(timeout)
+        shownFrontmost.append(wasFrontmost)
         let new = windows.subtracting(excluding)
         if !new.isEmpty { return .windows(new) }
         return shownScript(timeout)
@@ -386,6 +390,17 @@ func presserTests() {
         let env = ScriptedEnvironment()
         env.shownScript = { _ in .activated }
         check(ItemPresser.runInPlace(item, env: env) == .opened, "the app came to the front: opened")
+    }
+    do {
+        let env = ScriptedEnvironment()
+        env.frontmost = true
+        guard case .nothingShown(let snapshot) = ItemPresser.runInPlace(item, env: env) else {
+            return check(false, "an app already in front shows nothing yet")
+        }
+        _ = ItemPresser.run(item, preferred: .accessibility, after: snapshot, env: env)
+        check(
+            env.shownFrontmost == [true, true],
+            "the late check knows the app was already in front, so being in front isn't taken as opened")
     }
     do {
         let env = ScriptedEnvironment()

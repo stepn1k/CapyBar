@@ -82,8 +82,6 @@ public enum TrackedApplications {
 
     /// Why a value is not a list CapyBar understands. Any of these turns hiding off.
     public enum FormatError: Error, Equatable, Sendable, CustomStringConvertible {
-        /// The key is absent although the domain could be read.
-        case missingKey
         case notData
         /// The data does not decode as a property list.
         case unreadable
@@ -96,7 +94,6 @@ public enum TrackedApplications {
 
         public var description: String {
             switch self {
-            case .missingKey: "no \(TrackedApplications.key) key"
             case .notData: "\(TrackedApplications.key) is not data"
             case .unreadable: "\(TrackedApplications.key) is not a property list"
             case .notAnArray: "\(TrackedApplications.key) is not an array"
@@ -114,8 +111,7 @@ public enum TrackedApplications {
     /// doesn't fail it: the list carries it as `issue`, which turns hiding off, while CapyBar
     /// can still switch back on the well-formed entries it switched off (fail open). Keys
     /// (even index) may have any shape.
-    package static func decode(_ value: Any?) -> Result<List, FormatError> {
-        guard let value else { return .failure(.missingKey) }
+    package static func decode(_ value: Any) -> Result<List, FormatError> {
         guard let data = value as? Data else { return .failure(.notData) }
         var format = PropertyListSerialization.PropertyListFormat.binary
         guard let decoded = try? PropertyListSerialization.propertyList(from: data, options: [], format: &format)

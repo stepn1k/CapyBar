@@ -1196,7 +1196,7 @@ final class CubbyController {
 
     private func reportManualShow(_ shown: Set<String>) {
         guard !shown.isEmpty else { return }
-        let names = ListFormatter.localizedString(byJoining: shown.map(Self.appName).sorted())
+        let names = Self.appNames(shown)
         let pronoun = shown.count == 1 ? "it" : "them"
         notes.post(.general("\(names) turned on in System Settings, so CapyBar shows \(pronoun) again."))
     }
@@ -1237,7 +1237,7 @@ final class CubbyController {
     private func describe(_ outcome: MenuBarSwitches.Outcome) -> String? {
         if !outcome.overflow.isEmpty { return "CapyBar can’t switch off any more apps, so some icons still show." }
         if !outcome.unswitchable.isEmpty, listStatus == .ready {
-            let names = ListFormatter.localizedString(byJoining: outcome.unswitchable.map(Self.appName).sorted())
+            let names = Self.appNames(outcome.unswitchable)
             let still = outcome.unswitchable.count == 1 ? "its icon still shows" : "their icons still show"
             return "macOS doesn’t let CapyBar switch off \(names), so \(still)."
         }
@@ -1946,6 +1946,11 @@ final class CubbyController {
 
     static func appName(_ bundleID: String) -> String {
         NSRunningApplication.runningApplications(withBundleIdentifier: bundleID).first?.localizedName ?? bundleID
+    }
+
+    /// The apps' names, sorted and joined for a sentence ("A, B and C").
+    static func appNames(_ bundleIDs: some Collection<String>) -> String {
+        ListFormatter.localizedString(byJoining: bundleIDs.map(appName).sorted())
     }
 
     private static func shortcutTaken(_ combo: KeyCombo) -> String {

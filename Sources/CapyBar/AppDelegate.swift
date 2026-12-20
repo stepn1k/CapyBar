@@ -80,7 +80,7 @@ final class AppDelegate: NSObject, NSApplicationDelegate {
                 let alert = NSAlert()
                 alert.alertStyle = .warning
                 alert.messageText = "Some icons didn’t come back"
-                let names = ListFormatter.localizedString(byJoining: notBack.map(CubbyController.appName).sorted())
+                let names = CubbyController.appNames(notBack)
                 alert.informativeText =
                     "The menu bar stopped updating, so \(names) stay hidden. Restarting the menu bar brings "
                     + "them back; it blinks once."

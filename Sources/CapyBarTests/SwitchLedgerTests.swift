@@ -63,8 +63,6 @@ func switchPlanTests() {
         let dormantUnwanted = plan([], ledger: ["a": .off], wanted: [])
         check(
             dormantUnwanted.pending == SwitchLedger(["a": .gone]) && !dormantUnwanted.writes, "gone, not wanted: kept")
-        let back = plan([entry("a", false)], ledger: ["a": .off], wanted: [])
-        check(back.turnOn == ["a"], "a dormant record whose entry comes back off is switched on")
     }
 
     section("SwitchPlan: reconcile, ledger gone")
@@ -78,6 +76,8 @@ func switchPlanTests() {
         check(unwanted.pending.isEmpty && !unwanted.writes, "listed again, on, no longer wanted: forgotten")
         let backOff = plan([entry("a", false)], ledger: ["a": .gone], wanted: ["a"])
         check(backOff.pending == SwitchLedger(["a": .off]) && !backOff.writes, "listed again, off: ours, as off")
+        let back = plan([entry("a", false)], ledger: ["a": .gone], wanted: [])
+        check(back.turnOn == ["a"], "listed again, off, no longer wanted: switched on")
         let still = plan([], ledger: ["a": .gone], wanted: [])
         check(still.pending == SwitchLedger(["a": .gone]), "still gone: kept")
     }
@@ -99,7 +99,7 @@ func switchPlanTests() {
 
     section("SwitchPlan: an entry MenuBarAgent re-created")
     do {
-        let user = plan([entry("a", true)], ledger: ["a": .off], wanted: ["a"])
+        let user = plan([entry("a", true)], ledger: ["a": .off], wanted: ["a"], source: .settings)
         check(
             user.letGo == ["a"] && user.relisted.isEmpty && !user.writes, "System Settings in front: the user's, let go"
         )

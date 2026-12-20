@@ -22,6 +22,7 @@ scripts/bundle.sh                                                            # b
 | Which apps are switched off | `CapyBarCore/Allowlist.swift` |
 | The Allow in the Menu Bar list (format, reading, writing) | `CapyBarCore/TrackedApplications.swift`, `AllowListStore.swift` |
 | Record of switches, reconcile, restore | `CapyBarCore/SwitchLedger.swift`, `MenuBarSwitches.swift`; quit, Uninstall and Option launch wired in `CapyBar/CubbyController.swift`, `AppDelegate.swift` |
+| Accessibility grant and its setup steps | `CapyBarCore/AccessibilityTrust.swift`, `AccessSetup.swift`, `CapyBar/AccessSetupView.swift` |
 | Access to the list file | `CapyBarCore/ListFileAccess.swift`, `CapyBar/ListFilePicker.swift`, `ListAccessView.swift` |
 | Re-checking after events, the stall check and Restart Menu Bar | `CapyBarCore/SwitchKeeper.swift`, `MenuBarStall.swift`, `MenuBarAgentWatch.swift`, `ListFileWatch.swift`; events wired in `CapyBar/CubbyController.swift` |
 | Finding other apps' icons (Accessibility) | `CapyBarCore/MenuBarScanner.swift` |
@@ -32,7 +33,7 @@ scripts/bundle.sh                                                            # b
 | Stored settings | `CapyBarCore/Preferences.swift` |
 | App state, glue between all of the above | `CapyBar/CubbyController.swift` |
 | Menu bar icon, right-click menu, opening and closing the panel | `CapyBar/StatusItemController.swift`, `CapybaraIcon.swift`, `CapyBarCore/OutsideClickWatcher.swift` |
-| Panel and settings UI | `CapyBar/PanelView.swift`, `SettingsView.swift` (the "?" tips are here too) |
+| Panel and settings UI | `CapyBar/PanelView.swift`, `SettingsView.swift` (the "?" tips are here too); notes under the icons in `CapyBarCore/PanelNotes.swift`, rows kept in place while the panel is open in `ShownRows.swift` |
 | Install location, moving into /Applications | `CapyBarCore/InstallLocation.swift`, `CapyBar/AppMover.swift` |
 | Updates, login item, uninstall | `CapyBarCore/UpdateCheck.swift`, `CapyBar/Updater.swift`, `LoginItem.swift`, `Uninstaller.swift` |
 | Tests | `CapyBarTests/<Area>Tests.swift`. List new test functions in `suites` in `CapyBarTests/main.swift` (the full run fails if one is missing); throwaway settings via `withTestDefaults`, time via `ManualClock` |

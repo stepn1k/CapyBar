@@ -102,7 +102,7 @@ public final class SwitchKeeper {
         waiting[trigger] = actions
     }
 
-    /// Checks the list now (launch, panel opening), whether or not hiding is wanted: the
+    /// Checks the list now (at launch), whether or not hiding is wanted: the
     /// caller's reconcile then switches back on what is no longer wanted.
     public func reconcileNow(_ trigger: Trigger) {
         run(trigger, isLast: true)

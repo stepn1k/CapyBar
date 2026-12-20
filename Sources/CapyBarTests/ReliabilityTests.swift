@@ -140,19 +140,6 @@ func reliabilityTests() {
         check(
             used.isSubset(of: known),
             "every marker the script looks for is logged (unknown: \(used.subtracting(known).sorted()))")
-        check(
-            LogEvent.switchesRestored.tag("n=2 complete=true") == "[event=switches.restored n=2 complete=true]",
-            "a marker with details")
         check(LogEvent.agentRestarted.tag() == "[event=agent.restarted]", "a marker without details")
-    }
-
-    section("Reliability: after a restart (login)")
-    do {
-        // Apps that open at login after CapyBar create their icons while already hidden;
-        // the cubby still lists them so they can be opened.
-        check(
-            Allowlist.needsUnscannedEntry(
-                bundleID: "dropbox", scanned: [], hidden: ["dropbox"], iconless: [], ownBundleID: "capybar"),
-            "a hidden app with no scanned icon still gets a place in the cubby")
     }
 }

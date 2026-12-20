@@ -14,7 +14,6 @@ private final class Session {
     var revealed: Set<String> { revealSession?.group ?? [] }
     var lentKeys: Set<String> { switches.lentKeys }
     var isPaused = false
-    var isTrusted = true
     var unlisted: Set<String> = []
     var iconless: Set<String> = []
     var report: String?
@@ -30,7 +29,7 @@ private final class Session {
         apply()
     }
 
-    var wantsHiding: Bool { isTrusted && !isPaused }
+    var wantsHiding: Bool { !isPaused }
 
     func apply(toggle: (id: String, hide: Bool)? = nil, settingsActive: Bool = false) {
         lastOutcome = switches.reconcile(
@@ -101,17 +100,9 @@ func regressionTests() {
             ]))
     }
 
-    section("Regression: a folded icon is found and reported, not made room for")
+    section("Regression: a folded icon is reported, not made room for")
     withTestDefaults { _, prefs in
         // The bar is full: Bravo sits behind the overflow arrow and publishes no item.
-        let apps: [(pid: pid_t, bundleID: String)] = [(10, alpha), (20, bravo), (30, charlie)]
-        let swept = [
-            MenuBarItem(bundleID: alpha, pid: 10, index: 0, label: nil),
-            MenuBarItem(bundleID: charlie, pid: 30, index: 0, label: nil),
-        ]
-        let folded = MenuBarScanner.foldedOwners(slotPIDs: [10, 20, 30, 999], apps: apps, scanned: swept)
-        check(folded == [bravo], "the scan reports Bravo as folded")
-
         let session = Session(list(), prefs)
         check(session.store.writes == 0, "nothing hidden: the list is untouched")
         session.setHidden(true, bravo)
@@ -203,8 +194,7 @@ func regressionTests() {
         session.setHidden(false, bravo)
         session.beginReveal(alpha)
         session.endReveal()
-        let absent = MenuBarStall.evaluate(expectedGone: [1: alpha], unlistedRunning: [:], slots: [])
-        check(absent == .fine && session.switches.releasedKeys == [bravo], "Alpha gone tells us nothing about Bravo")
+        check(session.switches.releasedKeys == [bravo], "Alpha gone tells us nothing about Bravo")
         store.set(bravo, allowed: false)
         session.apply()
         check(!session.isOff(bravo) && session.isOff(alpha), "a stale off for Bravo still gets repaired")
@@ -299,15 +289,6 @@ func regressionTests() {
         session.isPaused = false
         session.apply()
         check(session.isOff(alpha) && session.isOff(bravo), "Hide Again switches them off")
-    }
-
-    section("Regression: Accessibility taken away")
-    withTestDefaults { _, prefs in
-        let session = Session(list(), prefs)
-        session.setHidden(true, alpha)
-        session.isTrusted = false
-        session.apply()
-        check(!session.isOff(alpha), "without Accessibility every icon shows again")
     }
 
     section("Regression: the user's own switched-off app")
@@ -450,7 +431,7 @@ func regressionTests() {
         store.access = .granted
         let next = Session(store, prefs, paused: true)
         check(!next.isOff(alpha) && holdsNothingOff(prefs), "with access back, an Option launch restores it")
-        check(next.isOff(alpha) == false && next.switches.status == .ready, "and hiding works again")
+        check(next.switches.status == .ready, "and the list is usable again")
     }
 
     section("Regression: CapyBar and Apple's own items are never switched")

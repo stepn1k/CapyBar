@@ -121,21 +121,14 @@ struct PanelView: View {
             || Updater.shared.available != nil
     }
 
-    private static func names(_ ids: Set<String>) -> String {
-        let names = ids.map { id in
-            NSRunningApplication.runningApplications(withBundleIdentifier: id).first?.localizedName ?? id
-        }
-        return ListFormatter.localizedString(byJoining: names.sorted())
-    }
-
     private func problemText(_ problem: CubbyController.MenuBarProblem) -> String {
         switch problem {
         case .stalled:
             return "The menu bar stopped updating."
         case .notShown(let ids):
-            return "The menu bar stopped updating, so \(Self.names(ids)) didn’t come back."
+            return "The menu bar stopped updating, so \(CubbyController.appNames(ids)) didn’t come back."
         case .unlisted(let ids):
-            let list = Self.names(ids)
+            let list = CubbyController.appNames(ids)
             return ids.count == 1
                 ? "macOS hasn’t listed \(list) yet, so its icon still shows."
                 : "macOS hasn’t listed \(list) yet, so their icons still show."

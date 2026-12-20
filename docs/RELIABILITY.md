@@ -12,7 +12,7 @@ The other direction matters as much: every switch CapyBar turned off must come b
 | The Mac wakes from sleep | They stay | Checks the list 2 s after wake |
 | Switching back from another user, unlocking | They stay | Checks the list 1 s after the session is active |
 | A hidden app updates and relaunches | Its switch stays off | Nothing to do: the icon never comes back |
-| A hidden app starts that MenuBarAgent hasn't listed yet | No entry to switch: the icon shows | Switches it off when the list file changes, and checks again 1, 3 and 10 s after the launch. Still unlisted after that: a note in the panel |
+| A hidden app starts that MenuBarAgent hasn't listed yet | No entry to switch: the icon shows | Switches it off when the list file changes, and checks again 1, 3 and 10 s after the launch. Still unlisted after that: a note in the panel and a **Restart Menu Bar** offer |
 | You switch a hidden app on in System Settings | It is on | Lets it go: the app leaves the cubby and the panel says why |
 | MenuBarAgent re-creates the entry of a hidden app (allowed by default) | It is on, with System Settings not in front | Switches it off again; the app stays in the cubby |
 | You switch a restored app off in System Settings | It is off | Respects the edit even if its icon has yet to appear. Both directions use the same 5-second grace period after leaving System Settings |

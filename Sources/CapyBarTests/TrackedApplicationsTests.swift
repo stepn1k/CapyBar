@@ -30,18 +30,17 @@ func trackedApplicationsTests() {
 
     section("TrackedApplications: an unknown format turns hiding off")
     do {
-        func error(_ value: Any?) -> TrackedApplications.FormatError? {
+        func error(_ value: Any) -> TrackedApplications.FormatError? {
             switch TrackedApplications.decode(value) {
             case .failure(let error): return error
             case .success(let list): return list.issue
             }
         }
         let good = listEntry(true)
-        check(error(nil) == .missingKey, "no value: missing key")
         check(error("text") == .notData, "a string instead of data")
         check(error(Data("bplist00 not really".utf8)) == .unreadable, "data that is no property list")
         let dictionary = (try? PropertyListSerialization.data(fromPropertyList: ["a": 1], format: .binary, options: 0))
-        check(error(dictionary) == .notAnArray, "a dictionary instead of an array")
+        check(error(dictionary ?? Data()) == .notAnArray, "a dictionary instead of an array")
         check(error(listData([bundleKey("a"), good, bundleKey("b")])) == .oddCount(3), "keys and entries don't pair")
         check(
             error(listData([bundleKey("a"), "entry"])) == .notADictionary(index: 1), "an entry that isn't a dictionary")

@@ -7,8 +7,9 @@ private let logger = Log.logger("switches")
 /// a `SwitchPlan` against CapyBar's `SwitchLedger`, records the plan before writing
 /// (write-ahead), writes the list once, reads it back and finalizes the record.
 ///
-/// Fail open: an orderly quit, an Option-held launch and Uninstall call `restoreAll`; after
-/// a crash the next launch's `apply` reconciles from the record. A list in a format CapyBar
+/// Fail open: an orderly quit and Uninstall call `restoreAll`; an Option-held launch and a
+/// pause reconcile with hiding off; after a crash the next launch's `apply` reconciles from
+/// the record. A list in a format CapyBar
 /// doesn't know turns hiding off: one that doesn't decode is never written, and one with an
 /// entry CapyBar doesn't understand is written only to switch CapyBar's records back on.
 @MainActor
@@ -285,8 +286,7 @@ public final class MenuBarSwitches {
 
     public typealias Restored = (complete: Bool, letGo: Set<String>)
 
-    /// Switches back on every entry CapyBar switched off: at Quit, Uninstall, an Option-held
-    /// launch, a pause. True when nothing visible is left switched off by CapyBar (records of
+    /// Switches back on every entry CapyBar switched off: at Quit and Uninstall. True when nothing visible is left switched off by CapyBar (records of
     /// entries MenuBarAgent no longer lists may stay; there is nothing to show for them).
     /// An outstanding loan also prevents completion. It can only be retried before exit.
     /// `letGo` are apps the user switched back on in System Settings meanwhile: the caller

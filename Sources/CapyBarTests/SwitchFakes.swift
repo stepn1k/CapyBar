@@ -34,7 +34,7 @@ func listData(_ raw: [Any], format: PropertyListSerialization.PropertyListFormat
     (try? PropertyListSerialization.data(fromPropertyList: raw, format: format, options: 0)) ?? Data()
 }
 
-/// Decodes or fails the check.
+/// The decoded list, or nil when it doesn't decode.
 @MainActor
 func decoded(_ data: Data) -> TrackedApplications.List? {
     if case .success(let list) = TrackedApplications.decode(data) { return list }
@@ -63,10 +63,6 @@ final class FakeAllowListStore: AllowListStore {
 
     init(_ raw: [Any]) {
         value = listData(raw)
-    }
-
-    init(value: Any?) {
-        self.value = value
     }
 
     func read() -> ListRead {
