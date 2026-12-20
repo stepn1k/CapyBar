@@ -27,7 +27,8 @@ final class ScriptedEnvironment: PressEnvironment {
         return axResults.indices.contains(axPresses) ? axResults[axPresses] : (true, 0.01)
     }
 
-    func windowSnapshot(_ pid: pid_t) -> Set<CGWindowID> { [1, 2] }
+    var windows: Set<CGWindowID> = [1, 2]
+    func windowSnapshot(_ pid: pid_t) -> Set<CGWindowID> { windows }
 
     func menuWindows(
         _ pid: pid_t, anchor: CGRect, excluding: Set<CGWindowID>, timeout: TimeInterval
@@ -63,6 +64,8 @@ final class ScriptedEnvironment: PressEnvironment {
         _ pid: pid_t, excluding: Set<CGWindowID>, wasFrontmost: Bool, timeout: TimeInterval
     ) -> ShownAfterPress {
         shownTimeouts.append(timeout)
+        let new = windows.subtracting(excluding)
+        if !new.isEmpty { return .windows(new) }
         return shownScript(timeout)
     }
 }
@@ -344,15 +347,40 @@ func presserTests() {
     }
     do {
         let env = ScriptedEnvironment()
-        check(ItemPresser.runInPlace(item, env: env) == .nothingShown, "nothing shows: needs drawing first")
+        guard case .nothingShown(let snapshot) = ItemPresser.runInPlace(item, env: env) else {
+            return check(false, "nothing shows: needs drawing first")
+        }
         check(env.shownTimeouts == [1.0] && env.inPlacePresses == 1, "waits the open timeout once, one press")
         check(env.closedWaits.isEmpty, "nothing to wait for")
+        env.windows.insert(99)
+        let late = ItemPresser.run(item, preferred: .accessibility, after: snapshot, env: env)
+        check(
+            late == .finished(.accessibility) && env.closedWaits == [menu],
+            "a late popover is tracked through the reveal")
+        check(env.inPlacePresses == 1 && env.axPresses == 0 && env.clicks.isEmpty, "one press total for a late window")
     }
     do {
         let env = ScriptedEnvironment()
         env.inPlaceResult = (false, 0.01)
-        check(ItemPresser.runInPlace(item, env: env) == .nothingShown, "the press failed at once: nothing shown")
-        check(env.shownTimeouts == [0], "no waiting after a failed press")
+        guard case .nothingShown(let snapshot) = ItemPresser.runInPlace(item, env: env) else {
+            return check(false, "the press failed at once: nothing shown")
+        }
+        env.menuWindowScript = { _, _ in menu }
+        let retry = ItemPresser.run(item, preferred: .click, after: snapshot, env: env)
+        check(retry == .finished(.click) && env.clicks.count == 1, "a genuine miss still gets its revealed click")
+        check(env.shownTimeouts == [0, 0], "no waiting after a failed press or for the late check")
+    }
+    do {
+        let env = ScriptedEnvironment()
+        guard case .nothingShown(let snapshot) = ItemPresser.runInPlace(item, env: env) else {
+            return check(false, "the first press is still pending")
+        }
+        env.shownScript = { _ in .activated }
+        env.drawn = nil
+        let result = ItemPresser.run(item, preferred: .click, after: snapshot, env: env)
+        check(
+            result == .finished(.accessibility) && env.clicks.isEmpty,
+            "a late activation counts even if the icon never fits")
     }
     do {
         let env = ScriptedEnvironment()

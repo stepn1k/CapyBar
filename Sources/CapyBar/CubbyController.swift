@@ -456,9 +456,6 @@ final class CubbyController {
     /// Entry keys the user had switched off that a reveal switched on: switched back off,
     /// unrecorded, once the reveal ends (they stay the user's, never CapyBar's).
     @ObservationIgnored private var lentKeys: Set<String> = []
-    /// Apps whose item showed nothing when pressed where it is: their next click reveals
-    /// them at once. For this run only.
-    @ObservationIgnored private var opensInBar: Set<String> = []
     @ObservationIgnored private var runningObservation: NSKeyValueObservation?
     @ObservationIgnored private var lastRunning: Set<String> = []
     /// Never-seen apps waiting for their status-item check, with the time after which
@@ -1881,7 +1878,6 @@ final class CubbyController {
     /// Without a copy of its menu: the item is pressed where it is, which opens most
     /// menus and popovers without drawing the icon. One that showed nothing is revealed.
     private func openWithoutCopy(_ item: MenuBarItem) {
-        guard !opensInBar.contains(item.bundleID) else { return reveal(item, secondary: false) }
         guard canReveal() else { return }
         isBusy = true
         notes.clearReport()
@@ -1893,12 +1889,10 @@ final class CubbyController {
             )
             switch outcome {
             case .opened:
-                break
-            case .nothingShown:
-                // A popover never drawn since its app started, or a window-style item that
-                // ignores the press: it needs its icon in the bar.
-                opensInBar.insert(item.bundleID)
-                reveal(item, secondary: false)
+                logger.info("menu of \(item.bundleID, privacy: .public): opened in place")
+            case .nothingShown(let snapshot):
+                logger.info("menu of \(item.bundleID, privacy: .public): nothing shown in place, revealing")
+                reveal(item, secondary: false, after: snapshot)
             case .gone:
                 rebuildEntries()
             case .noResponse:
@@ -1909,11 +1903,11 @@ final class CubbyController {
 
     /// Switches the item's app on for a moment, opens its menu, switches it off again once
     /// closed. MenuBarAgent draws it within about a second, which the press waits for.
-    private func reveal(_ item: MenuBarItem, secondary: Bool) {
+    private func reveal(_ item: MenuBarItem, secondary: Bool, after previous: PressSnapshot? = nil) {
         guard canReveal() else { return }
         beginReveal(item.bundleID)
         apply()
-        press(item, secondary: secondary)
+        press(item, secondary: secondary, after: previous)
     }
 
     func menuCopyClosed(_ request: UUID) {
@@ -1938,8 +1932,9 @@ final class CubbyController {
         revealSession = (bundleID, group(bundleID))
     }
 
-    private func press(_ item: MenuBarItem, secondary: Bool) {
-        presser.press(item, preferred: prefs.preferredMethod(for: item.bundleID), secondary: secondary) {
+    private func press(_ item: MenuBarItem, secondary: Bool, after previous: PressSnapshot? = nil) {
+        presser.press(item, preferred: prefs.preferredMethod(for: item.bundleID), secondary: secondary, after: previous)
+        {
             [weak self] outcome in
             self?.finishOpen(item, outcome, secondary: secondary)
         }

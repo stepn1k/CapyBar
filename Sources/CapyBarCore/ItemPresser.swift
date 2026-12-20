@@ -15,6 +15,12 @@ public enum PressOutcome: Sendable, Equatable {
     case noResponse
 }
 
+/// Baseline for one click, including the time spent revealing the icon.
+public struct PressSnapshot: Sendable, Equatable {
+    let windows: Set<CGWindowID>
+    let wasFrontmost: Bool
+}
+
 /// How a press on a hidden item, where it is, ended (`ItemPresser.pressInPlace`).
 public enum InPlaceOutcome: Sendable, Equatable {
     /// Its menu, popover or window showed (and has been closed again), or an NSMenu was
@@ -22,7 +28,7 @@ public enum InPlaceOutcome: Sendable, Equatable {
     case opened
     /// Nothing showed: the item needs to be drawn first (a popover never drawn since its app
     /// started, a SwiftUI window-style item that ignores AXPress).
-    case nothingShown
+    case nothingShown(PressSnapshot)
     /// The pid no longer belongs to the item's app.
     case gone
     /// The press blocked and failed: the app hangs. Not pressed again.
@@ -148,14 +154,19 @@ public final class ItemPresser: Sendable {
 
     /// Call right after the item's app has been revealed. `secondary` asks for the item's
     /// right-click menu.
+    @MainActor
     public func press(
         _ item: MenuBarItem,
         preferred: PressMethod,
         secondary: Bool = false,
+        after previous: PressSnapshot? = nil,
         completion: @escaping @MainActor @Sendable (PressOutcome) -> Void
     ) {
+        let bars = previous == nil ? [] : MenuBarGeometry.menuBarFrames()
         queue.async {
-            let outcome = Self.run(item, preferred: preferred, secondary: secondary, env: SystemPressEnvironment())
+            let outcome = Self.run(
+                item, preferred: preferred, secondary: secondary, after: previous,
+                env: SystemPressEnvironment(menuBars: bars))
             Task { @MainActor in completion(outcome) }
         }
     }
@@ -193,21 +204,37 @@ public final class ItemPresser: Sendable {
             return .opened
         case .nothing:
             if blocked { return success ? .opened : .noResponse }
-            return .nothingShown
+            return .nothingShown(PressSnapshot(windows: before, wasFrontmost: wasFrontmost))
         }
     }
 
     package static func run(
-        _ item: MenuBarItem, preferred: PressMethod, secondary: Bool = false, env: any PressEnvironment
+        _ item: MenuBarItem, preferred: PressMethod, secondary: Bool = false,
+        after previous: PressSnapshot? = nil, env: any PressEnvironment
     ) -> PressOutcome {
-        guard env.isSameApp(item), let drawn = env.waitUntilDrawn(item) else { return .notDrawn }
+        guard env.isSameApp(item) else { return .notDrawn }
+        let drawn = env.waitUntilDrawn(item)
+        // The first press may have opened a window while MenuBarAgent drew the icon.
+        // Look even when drawing timed out. A second press could close that window.
+        if let previous {
+            switch env.shownAfterPress(
+                item.pid, excluding: previous.windows, wasFrontmost: previous.wasFrontmost, timeout: 0)
+            {
+            case .windows(let windows):
+                env.waitUntilClosed(windows, pid: item.pid)
+                return .finished(.accessibility)
+            case .activated: return .finished(.accessibility)
+            case .nothing: break
+            }
+        }
+        guard let drawn else { return .notDrawn }
         // A right click has no Accessibility form that reaches a status item, so it is a
         // real click. An app that ignores it still opens its menu the usual way after.
         var attempts: [Attempt] = preferred == .click ? [.click, .accessibility] : [.accessibility, .click]
         if secondary { attempts.insert(.secondaryClick, at: 0) }
         // One snapshot for all attempts, so a window opened late by the first attempt
         // still counts as new during the second.
-        let before = env.windowSnapshot(item.pid)
+        let before = previous?.windows ?? env.windowSnapshot(item.pid)
         func menuWindows(_ timeout: TimeInterval) -> Set<CGWindowID> {
             env.menuWindows(item.pid, anchor: drawn.frame, excluding: before, timeout: timeout)
         }
