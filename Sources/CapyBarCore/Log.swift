@@ -22,6 +22,8 @@ package enum LogEvent: String, CaseIterable, Sendable {
     case switchesRestored = "switches.restored"
     /// Entries CapyBar switched back on were seen applied (`n=`).
     case switchesShown = "switches.shown"
+    /// MenuBarAgent re-created entries CapyBar had switched off, allowed by default (`n=`).
+    case switchesRelisted = "switches.relisted"
     /// MenuBarAgent wrote its stale "off" over entries CapyBar had switched back on (`n=`).
     case switchesStale = "switches.stale"
     /// The user switched apps back on in System Settings; CapyBar shows them (`n=`).

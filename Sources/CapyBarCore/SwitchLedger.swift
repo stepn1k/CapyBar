@@ -46,7 +46,7 @@ public struct SwitchLedger: Equatable, Sendable {
 /// | ledger \ list | on | off | no entry |
 /// |---|---|---|---|
 /// | `turningOff` | the write never landed: forget (switched off again if wanted) | landed: as `off` | `gone` |
-/// | `off` | the user switched it on: let go | ours: kept if wanted, else switched on | `gone` |
+/// | `off` | the user switched it on: let go (unless `userCanSwitch` is false: MenuBarAgent re-created it, as `gone`) | ours: kept if wanted, else switched on | `gone` |
 /// | `turningOn` | landed: `released` | didn't land: as `off` | `gone` |
 /// | `gone` | listed again, on: forget (switched off again if wanted) | as `off` | `gone` |
 /// | `released` | kept until the caller confirms it drawn (switched off again if wanted) | MenuBarAgent wrote its stale value back: as `off` | forget |
@@ -64,6 +64,10 @@ public struct SwitchPlan: Equatable, Sendable {
     public var forget: Set<String> = []
     /// Ledger keys the user switched back on (System Settings): no longer CapyBar's.
     public var letGo: Set<String> = []
+    /// `off` keys that read on while the user can't have switched them (`userCanSwitch`
+    /// false): MenuBarAgent re-created the entry, allowed by default. Handled as `gone`
+    /// records listed again: switched off again if still wanted, else forgotten.
+    public var relisted: Set<String> = []
     /// `released` keys that read off again: MenuBarAgent wrote its stale value back. They
     /// are CapyBar's again, so they go back on unless wanted off.
     public var stale: Set<String> = []
@@ -102,6 +106,9 @@ public struct SwitchPlan: Equatable, Sendable {
     ///   - listedKeys: every bundle key in the list, including entries CapyBar can't read
     ///     (their records stay `off`, not `gone`); by default the keys of `entries`.
     ///   - maxEntries: the ledger never grows past this; extra keys stay on.
+    ///   - userCanSwitch: whether an "on" CapyBar didn't write can be the user's (System
+    ///     Settings in front, or CapyBar just started). When false, an `off` record that
+    ///     reads on is MenuBarAgent re-creating the entry, not the user's choice.
     public static func make(
         entries: [TrackedApplications.Entry],
         listedKeys: Set<String>? = nil,
@@ -111,7 +118,8 @@ public struct SwitchPlan: Equatable, Sendable {
         lend: Set<String> = [],
         relock: Set<String> = [],
         ownBundleID own: String,
-        maxEntries: Int = Preferences.maxEntries
+        maxEntries: Int = Preferences.maxEntries,
+        userCanSwitch: Bool = true
     ) -> SwitchPlan {
         var plan = SwitchPlan()
         let state = { (key: String) in TrackedApplications.state(of: key, in: entries) }
@@ -127,8 +135,11 @@ public struct SwitchPlan: Equatable, Sendable {
                 plan.forget.insert(key)
             case (.turningOn, true), (.released, true):
                 released.insert(key)
-            case (.off, true):
+            case (.off, true) where userCanSwitch:
                 plan.letGo.insert(key)
+            case (.off, true):
+                plan.relisted.insert(key)
+                plan.forget.insert(key)
             case (.released, nil):
                 plan.forget.insert(key)
             case (.released, false):

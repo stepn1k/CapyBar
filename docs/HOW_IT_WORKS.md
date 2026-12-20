@@ -35,7 +35,7 @@ CapyBar flushes the record and checks that every planned change to it was saved.
 At every launch, and after each event in [Reliability](RELIABILITY.md), CapyBar compares the list with the record and what you want:
 
 - An entry it switched off and you still hide stays off; one you no longer hide is switched on.
-- An entry it switched off that is on now was switched back on by you in System Settings. That is your choice: CapyBar lets it go and shows the app in the menu bar again.
+- An entry it switched off that is on now was switched back on by you in System Settings. That is your choice: CapyBar lets it go and shows the app in the menu bar again. Only System Settings flips these switches, so while CapyBar runs this counts only with System Settings in front (or until 5 s after it left). Otherwise MenuBarAgent re-created the entry, which is allowed by default (seen on 27.3 when a hidden app's helper showed its item), and an app you still hide is switched off again. At launch any "on" is your choice: that is how you bring icons back while CapyBar isn't running.
 - A record whose entry is gone stays, marked `gone`, since MenuBarAgent lists removed entries again. If it lists the entry again on (a new entry is allowed by default), that isn't your choice: an app you still hide is switched off again.
 - An entry CapyBar switched back on stays in the record, marked `released`, until its icon is seen in the menu bar (see below). If it reads off again before that, MenuBarAgent wrote its stale copy back, not you: CapyBar switches it on again. Once the icon was seen, an "off" is yours as usual.
 

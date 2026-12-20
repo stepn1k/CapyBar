@@ -386,6 +386,20 @@ func menuBarSwitchesTests() {
         check(switches.status == .unsupported(TrackedApplications.FormatError.notData.description), "status is current")
     }
 
+    section("MenuBarSwitches: MenuBarAgent re-creates an entry")
+    withTestDefaults { _, prefs in
+        let store = FakeAllowListStore(standardList())
+        let switches = make(store, prefs)
+        switches.apply(hide: ["com.one"], intent: ["com.one"])
+        store.remove("com.one")
+        store.add("com.one")  // re-created between two reads, allowed by default
+        let outcome = switches.apply(hide: ["com.one"], intent: ["com.one"], userCanSwitch: false)
+        check(outcome.letGo.isEmpty && outcome.switchedOff == ["com.one"], "switched off again, not let go")
+        check(prefs.switchLedger == SwitchLedger(["com.one": .off]), "and recorded as ours")
+        let restored = switches.restoreAll(intent: ["com.one"], userCanSwitch: false)
+        check(restored.complete && restored.letGo.isEmpty, "Quit: restored, the app stays in the cubby")
+    }
+
     section("MenuBarSwitches: MenuBarAgent writes a stale off back")
     withTestDefaults { _, prefs in
         let store = FakeAllowListStore(standardList())

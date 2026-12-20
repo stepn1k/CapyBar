@@ -96,10 +96,13 @@ public final class MenuBarSwitches {
     ///   - lend: bundle IDs revealed for a click: switched on like `forceOn`; the user's own
     ///     switches among them come back in `Outcome.lent`.
     ///   - relock: keys lent earlier, switched back off (never recorded) unless held on.
+    ///   - userCanSwitch: false while the user can't be flipping switches (System Settings
+    ///     not in front): an entry CapyBar switched off that reads on was re-created by
+    ///     MenuBarAgent, so it is switched off again rather than let go.
     @discardableResult
     public func apply(
         hide wanted: Set<String>, intent hidden: Set<String>, forceOn: Set<String> = [], lend: Set<String> = [],
-        relock: Set<String> = []
+        relock: Set<String> = [], userCanSwitch: Bool = true
     ) -> Outcome {
         var failure = Outcome()
         failure.failed = true
@@ -115,7 +118,8 @@ public final class MenuBarSwitches {
             let plan = SwitchPlan.make(
                 entries: entries, listedKeys: list.keyedBundleIDs, ledger: before,
                 wantedOff: restoreOnly ? [] : wanted, forceOn: restoreOnly ? [] : forceOn,
-                lend: restoreOnly ? [] : lend, relock: restoreOnly ? [] : relock, ownBundleID: ownBundleID)
+                lend: restoreOnly ? [] : lend, relock: restoreOnly ? [] : relock, ownBundleID: ownBundleID,
+                userCanSwitch: userCanSwitch)
             var outcome = Outcome()
             outcome.failed = restoreOnly && !(wanted.isEmpty && forceOn.isEmpty && lend.isEmpty && relock.isEmpty)
             outcome.unlisted = plan.unlisted
@@ -254,8 +258,10 @@ public final class MenuBarSwitches {
     /// `letGo` are apps the user switched back on in System Settings meanwhile: the caller
     /// takes them out of its hidden set, or the next launch would hide them again.
     @discardableResult
-    public func restoreAll(intent hidden: Set<String> = [], relock: Set<String> = []) -> Restored {
-        let outcome = apply(hide: [], intent: hidden, relock: relock)
+    public func restoreAll(
+        intent hidden: Set<String> = [], relock: Set<String> = [], userCanSwitch: Bool = true
+    ) -> Restored {
+        let outcome = apply(hide: [], intent: hidden, relock: relock, userCanSwitch: userCanSwitch)
         let complete = isRestored
         logger.info(
             "restore \(complete ? "complete" : "incomplete", privacy: .public) \(LogEvent.switchesRestored.tag("n=\(outcome.switchedOn.count) complete=\(complete)"), privacy: .public)"
@@ -372,6 +378,11 @@ public final class MenuBarSwitches {
     }
 
     private func log(_ plan: SwitchPlan) {
+        if !plan.relisted.isEmpty {
+            logger.info(
+                "MenuBarAgent listed again, allowed: \(plan.relisted.sorted(), privacy: .public) \(LogEvent.switchesRelisted.tag("n=\(plan.relisted.count)"), privacy: .public)"
+            )
+        }
         if !plan.stale.isEmpty {
             logger.error(
                 "MenuBarAgent switched off again what CapyBar switched on: \(plan.stale.sorted(), privacy: .public) \(LogEvent.switchesStale.tag("n=\(plan.stale.count)"), privacy: .public)"

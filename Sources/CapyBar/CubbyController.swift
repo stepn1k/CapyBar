@@ -635,6 +635,7 @@ final class CubbyController {
         considerNewApps(running.subtracting(known))
         // The launch reconcile: after a crash this is what puts the switches right again.
         switchKeeper.reconcileNow(.launch)
+        launchReconciled = true
     }
 
     /// Renews access to the list file from the bookmark saved when the user picked it. Also
@@ -660,11 +661,47 @@ final class CubbyController {
                 MainActor.assumeIsolated { self?.switchKeeper.trigger(trigger) }
             }
         }
+        lastFrontmostID = NSWorkspace.shared.frontmostApplication?.bundleIdentifier
+        workspaceObservers.append(
+            center.addObserver(forName: NSWorkspace.didActivateApplicationNotification, object: nil, queue: .main) {
+                [weak self] note in
+                let id = (note.userInfo?[NSWorkspace.applicationUserInfoKey] as? NSRunningApplication)?.bundleIdentifier
+                MainActor.assumeIsolated { self?.frontmostChanged(to: id) }
+            })
         workspaceObservers.append(
             center.addObserver(forName: NSWorkspace.willPowerOffNotification, object: nil, queue: .main) {
                 [weak self] _ in
                 MainActor.assumeIsolated { self?.isPoweringOff = true }
             })
+    }
+
+    // MARK: - Who flipped a switch
+
+    private static let systemSettingsID = "com.apple.systempreferences"
+    /// How long after System Settings leaves the front a switched-on entry still counts as
+    /// the user's.
+    private static let settingsGrace: Duration = .seconds(5)
+    @ObservationIgnored private var lastFrontmostID: String?
+    @ObservationIgnored private var settingsLeftAt: ContinuousClock.Instant?
+    /// The launch reconcile ran: from now on, an "on" nobody could have flipped is
+    /// MenuBarAgent's.
+    @ObservationIgnored private var launchReconciled = false
+
+    private func frontmostChanged(to id: String?) {
+        if lastFrontmostID == Self.systemSettingsID, id != Self.systemSettingsID { settingsLeftAt = .now }
+        lastFrontmostID = id
+    }
+
+    /// Whether an entry CapyBar switched off that reads on can be the user's doing. Only
+    /// System Settings flips these switches, and it is in front while the user does. While
+    /// CapyBar wasn't running anything goes: that is how the user brings icons back then.
+    /// Otherwise MenuBarAgent re-created the entry, allowed by default (seen on 27.3 after
+    /// a hidden app's helper showed up), and CapyBar switches it off again.
+    private var userCanSwitch: Bool {
+        guard launchReconciled else { return true }
+        if NSWorkspace.shared.frontmostApplication?.bundleIdentifier == Self.systemSettingsID { return true }
+        guard let left = settingsLeftAt else { return false }
+        return ContinuousClock.now - left < Self.settingsGrace
     }
 
     /// The panel's button for a copy outside /Applications that did not move itself at
@@ -1124,7 +1161,7 @@ final class CubbyController {
         // such a switch is lent and goes back off when the reveal ends, never recorded.
         let outcome = switches.apply(
             hide: wanted, intent: hidden, forceOn: pendingShow, lend: revealSession.map { [$0.target] } ?? [],
-            relock: lentKeys)
+            relock: lentKeys, userCanSwitch: userCanSwitch)
         pendingShow = []
         lentKeys = outcome.stillLent.union(outcome.lent)
         listStatus = switches.status
@@ -1175,7 +1212,7 @@ final class CubbyController {
     @discardableResult
     private func restoreSwitches() -> Bool {
         guard !otherOwnerRunning else { return true }
-        let (complete, letGo) = switches.restoreAll(intent: hidden, relock: lentKeys)
+        let (complete, letGo) = switches.restoreAll(intent: hidden, relock: lentKeys, userCanSwitch: userCanSwitch)
         lentKeys = []
         if !letGo.isEmpty { self.letGo(letGo) }
         listStatus = switches.status

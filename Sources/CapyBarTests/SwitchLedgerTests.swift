@@ -8,11 +8,12 @@ func switchPlanTests() {
     }
     func plan(
         _ entries: [TrackedApplications.Entry], ledger: [String: SwitchState] = [:], wanted: Set<String>,
-        forceOn: Set<String> = [], lend: Set<String> = [], relock: Set<String> = [], max: Int = 5_000
+        forceOn: Set<String> = [], lend: Set<String> = [], relock: Set<String> = [], max: Int = 5_000,
+        userCanSwitch: Bool = true
     ) -> SwitchPlan {
         SwitchPlan.make(
             entries: entries, ledger: SwitchLedger(ledger), wantedOff: wanted, forceOn: forceOn, lend: lend,
-            relock: relock, ownBundleID: own, maxEntries: max)
+            relock: relock, ownBundleID: own, maxEntries: max, userCanSwitch: userCanSwitch)
     }
 
     section("SwitchPlan: switching off and on")
@@ -94,6 +95,23 @@ func switchPlanTests() {
         check(wantedAgain.pending == SwitchLedger(["a": .off]) && !wantedAgain.writes, "didn't land, wanted: as off")
         let gone = plan([], ledger: ["a": .turningOn], wanted: [])
         check(gone.pending == SwitchLedger(["a": .gone]), "entry gone: dormant")
+    }
+
+    section("SwitchPlan: an entry MenuBarAgent re-created")
+    do {
+        let user = plan([entry("a", true)], ledger: ["a": .off], wanted: ["a"])
+        check(
+            user.letGo == ["a"] && user.relisted.isEmpty && !user.writes, "System Settings in front: the user's, let go"
+        )
+        let again = plan([entry("a", true)], ledger: ["a": .off], wanted: ["a"], userCanSwitch: false)
+        check(
+            again.letGo.isEmpty && again.relisted == ["a"] && again.turnOff == ["a"]
+                && again.pending == SwitchLedger(["a": .turningOff]),
+            "nobody could have flipped it: MenuBarAgent's new entry, switched off again")
+        let restoring = plan([entry("a", true)], ledger: ["a": .off], wanted: [], userCanSwitch: false)
+        check(
+            restoring.letGo.isEmpty && restoring.pending.isEmpty && !restoring.writes,
+            "not wanted (Quit): nothing to switch, and the app stays hidden in CapyBar")
     }
 
     section("SwitchPlan: reconcile, ledger released")

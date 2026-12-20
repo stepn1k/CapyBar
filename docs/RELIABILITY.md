@@ -14,6 +14,7 @@ The other direction matters as much: every switch CapyBar turned off must come b
 | A hidden app updates and relaunches | Its switch stays off | Nothing to do: the icon never comes back |
 | A hidden app starts that MenuBarAgent hasn't listed yet | No entry to switch: the icon shows | Switches it off when the list file changes, and checks again 1, 3 and 10 s after the launch. Still unlisted after that: a note in the panel |
 | You switch a hidden app on in System Settings | It is on | Lets it go: the app leaves the cubby and the panel says why |
+| MenuBarAgent re-creates the entry of a hidden app (allowed by default) | It is on, with System Settings not in front | Switches it off again; the app stays in the cubby |
 | The list file changes for any other reason | Whatever the writer did | Checks the list 0.3 s later |
 | MenuBarAgent stops applying the list (rare) | The file is right, the icons stay, and MenuBarAgent may later write its stale "off" back | 1.5 s after switching apps off, checks that they left the menu bar; 1.5 s after switching apps back on, that they came back. If not, the panel offers **Restart Menu Bar**. An app it switched back on that reads off again before its icon was seen is switched on again. CapyBar never restarts it by itself |
 | Accessibility taken away, or **Show All Icons** | — | Switches back on everything it switched off |
