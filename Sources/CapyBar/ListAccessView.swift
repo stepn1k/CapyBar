@@ -19,14 +19,17 @@ struct ListAccessView: View {
                 if failed {
                     GrantStep(
                         number: 1,
-                        text: "Click **Choose File…**, then choose **group.com.apple.controlcenter.plist**.",
-                        spoken: "Click Choose File, then choose group.com.apple.controlcenter.plist.")
+                        text: "Click **Choose File**, then select **group.com.apple.controlcenter.plist**.",
+                        spoken: "Click Choose File, then select group.com.apple.controlcenter.plist.")
                 } else {
-                    GrantStep(number: 1, text: "Click **Choose File…**.", spoken: "Click Choose File.")
+                    GrantStep(number: 1, text: "Click **Choose File**.", spoken: "Click Choose File.")
                 }
-                GrantStep(number: 2, text: "The file is already selected: click **Allow**.")
+                GrantStep(number: 2, text: "The file is already selected. Click **Allow**.")
             }
-            PrivacyNote()
+            PrivacyNote(
+                title: "What’s in this list",
+                text: "The Allow in the Menu Bar switches from System Settings. CapyBar switches an app off "
+                    + "here to hide its icon and changes nothing else.")
             footer
         }
         .font(.system(size: 12))
@@ -36,16 +39,16 @@ struct ListAccessView: View {
 
     private var title: String {
         if failed { return "CapyBar still can’t open the list" }
-        return lost ? "CapyBar lost access to the menu bar list" : "Let CapyBar switch icons"
+        return lost ? "CapyBar lost access to the menu bar list" : "Allow access to the menu bar list"
     }
 
     private var detail: String {
         if lost {
-            return "Choose the list again to show or hide icons. Until then, apps CapyBar hid stay "
-                + "switched off in System Settings › Menu Bar."
+            return "Choose the file again to hide or show icons. Until then, apps CapyBar switched off "
+                + "stay off in System Settings › Menu Bar."
         }
-        return "CapyBar hides icons with macOS’s own Allow in the Menu Bar switches. They’re in one file "
-            + "macOS protects."
+        if failed { return "Try choosing the file again." }
+        return "macOS protects this list, so CapyBar needs your OK to open it."
     }
 
     private var header: some View {
@@ -76,7 +79,7 @@ struct ListAccessView: View {
             }
             .buttonStyle(.borderedProminent)
             .controlSize(.large)
-            .help("Open the folder of macOS’s menu bar list, with the file selected")
+            .help("Open the folder with the menu bar list already selected")
         }
         .frame(maxWidth: .infinity, minHeight: 30, alignment: .leading)
     }

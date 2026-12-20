@@ -137,7 +137,13 @@ struct AccessSetupView: View {
     }
 }
 
+/// The boxed note under a setup step's instructions: by default what CapyBar doesn't read.
 struct PrivacyNote: View {
+    var title = "Your privacy is protected"
+    var text =
+        "CapyBar doesn’t read your messages, photos, browsing or what you type. "
+        + "The only file it opens is macOS’s menu bar list."
+
     var body: some View {
         HStack(alignment: .top, spacing: 8) {
             Image(systemName: "checkmark.shield")
@@ -146,14 +152,11 @@ struct PrivacyNote: View {
                 .foregroundStyle(.green.mix(with: .primary, by: 0.25))
                 .accessibilityHidden(true)
             VStack(alignment: .leading, spacing: 4) {
-                Text("Your privacy is protected").fontWeight(.semibold)
-                Text(
-                    "CapyBar doesn’t read your messages, photos, browsing or what you type. "
-                        + "Of your files it opens one: macOS’s menu bar list."
-                )
-                .font(.system(size: 11))
-                .lineSpacing(0.7)
-                .fixedSize(horizontal: false, vertical: true)
+                Text(title).fontWeight(.semibold)
+                Text(text)
+                    .font(.system(size: 11))
+                    .lineSpacing(0.7)
+                    .fixedSize(horizontal: false, vertical: true)
             }
             .frame(maxWidth: .infinity, alignment: .leading)
         }
