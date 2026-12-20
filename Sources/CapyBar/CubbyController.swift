@@ -334,10 +334,11 @@ final class CubbyController {
 
     var acceptsTyping: Bool { isReady && hasIconKeys }
 
-    func editSearch(_ text: String, isComposing: Bool) {
-        guard acceptsTyping else { return }
+    /// What the field should show instead of `text`, if anything (`PanelNavigator.edit`).
+    func editSearch(_ text: String, isComposing: Bool) -> String? {
+        guard acceptsTyping else { return nil }
         updateNavigatorZones()
-        navigator.edit(text, isComposing: isComposing)
+        return navigator.edit(text, isComposing: isComposing)
     }
 
     /// Drops what an input method is composing, so it never comes back into a search

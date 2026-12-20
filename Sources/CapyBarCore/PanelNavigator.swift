@@ -209,8 +209,12 @@ public struct PanelNavigator: Equatable, Sendable {
         refilter(keeping: selectedTitle)
     }
 
-    /// The field reports its full text, excluding any uncommitted input.
-    public mutating func edit(_ text: String, isComposing: Bool = false) {
+    /// The field reports its full text, excluding any uncommitted input. Returns what the
+    /// field should show instead when the query had to leave something out (past
+    /// `maxQueryLength`, a control character): the field is redrawn only when the query
+    /// changes, and at the limit it doesn't. Nil while composing.
+    @discardableResult
+    public mutating func edit(_ text: String, isComposing: Bool = false) -> String? {
         self.isComposing = isComposing
         var clean = String(text.filter(Self.isPrintable).prefix(Self.maxQueryLength))
         if clean.allSatisfy(\.isWhitespace) { clean = "" }
@@ -218,11 +222,13 @@ public struct PanelNavigator: Equatable, Sendable {
             isSearchFieldOpen = true
             if !isOnIcons { focus = .icons }
         }
-        guard clean != query else { return }
+        let correction = isComposing || clean == text ? nil : clean
+        guard clean != query else { return correction }
         // Editing selects a new match even if the previously focused row disappeared.
         lostFocus = false
         query = clean
         refilter(keeping: nil)
+        return correction
     }
 
     public func sendsToField(_ route: PanelKeyRoute) -> Bool {

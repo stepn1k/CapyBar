@@ -189,7 +189,8 @@ final class StatusItemController: NSObject, NSPopoverDelegate {
     /// The search field reports what it holds; keys it leaves alone come back to the panel.
     private func connectSearchField() {
         searchField.onEdit = { [weak self] text, isComposing in
-            self?.controller.editSearch(text, isComposing: isComposing)
+            guard let self, let shown = controller.editSearch(text, isComposing: isComposing) else { return }
+            searchField.show(shown)
         }
         searchField.onCommand = { [weak self] selector in self?.fieldCommand(selector) ?? false }
         controller.discardComposition = { [weak self] in self?.searchField.discardComposition() }

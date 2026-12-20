@@ -138,6 +138,22 @@ func keyboardTests() {
         check(nav.query == "abc", "direction marks on their own are dropped")
         nav.edit("abc\u{200F}")
         check(nav.query == "abc", "a typed direction mark adds nothing")
+
+        // The field is redrawn only when the query changes, so `edit` hands back the text
+        // to show whenever the field holds more than the query.
+        var field = navigator()
+        let limit = String(repeating: "a", count: PanelNavigator.maxQueryLength)
+        check(field.edit(limit) == nil, "a query at the limit leaves the field as it is")
+        check(
+            field.edit(limit + "b") == limit, "typing past the limit, with the query unchanged, takes the letter back")
+        check(field.query == limit, "the query stays at the limit")
+        check(
+            field.edit(String(repeating: "c", count: 70)) == String(repeating: "c", count: 64),
+            "a long paste puts back what is searched for")
+        check(field.edit("dr\nop") == "drop", "a dropped line break comes out of the field too")
+        check(field.edit("drop") == nil, "an ordinary edit changes nothing in the field")
+        check(field.edit("   ") == "", "a blank field is emptied")
+        check(field.edit(limit + "b", isComposing: true) == nil, "nothing is put back while composing")
     }
 
     section("Keyboard: what an input method composes")
