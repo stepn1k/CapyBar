@@ -92,15 +92,21 @@ func allowlistTests() {
 func missingIconTests() {
     section("Allowlist.missingIcon")
     check(
-        Allowlist.missingIcon(isDockApp: true, hasSlot: true) == .folded,
+        Allowlist.missingIcon(isDockApp: true, hasSlot: nil, unlisted: true) == .notFound,
+        "an agent timeout cannot rule out an icon")
+    check(
+        Allowlist.missingIcon(isDockApp: true, hasSlot: false, unlisted: false) == .notFound,
+        "a listed app with a stalled switch remains reachable")
+    check(
+        Allowlist.missingIcon(isDockApp: true, hasSlot: true, unlisted: false) == .folded,
         "a Dock app folded behind the arrow keeps its place in the cubby")
     check(
-        Allowlist.missingIcon(isDockApp: false, hasSlot: true) == .folded,
+        Allowlist.missingIcon(isDockApp: false, hasSlot: true, unlisted: false) == .folded,
         "a menu bar app folded behind the arrow is reported as lack of room")
     check(
-        Allowlist.missingIcon(isDockApp: true, hasSlot: false) == .none,
+        Allowlist.missingIcon(isDockApp: true, hasSlot: false, unlisted: true) == .none,
         "a Dock app with no place in the bar has no icon")
     check(
-        Allowlist.missingIcon(isDockApp: false, hasSlot: false) == .notFound,
+        Allowlist.missingIcon(isDockApp: false, hasSlot: false, unlisted: true) == .notFound,
         "a menu bar app with no place was more likely slow, it stays")
 }

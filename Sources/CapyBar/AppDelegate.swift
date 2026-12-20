@@ -62,14 +62,19 @@ final class AppDelegate: NSObject, NSApplicationDelegate {
             alert.informativeText =
                 "CapyBar couldn’t switch them back on. Switch them on in System Settings › Menu Bar, "
                 + "or open CapyBar while holding Option."
+            if controller.hasOutstandingLoans {
+                alert.messageText = "Some menu bar switches couldn’t be restored"
+                alert.informativeText = "An icon shown temporarily may still be on. Check System Settings › Menu Bar."
+            }
             alert.addButton(withTitle: "Open Menu Bar Settings")
             alert.addButton(withTitle: "Quit")
             if alert.runModal() == .alertFirstButtonReturn { controller.openMenuBarSettings() }
             return .terminateNow
         }
-        guard controller.canCheckIconsBack else { return .terminateNow }
+        let running = controller.iconsToCheck
+        guard !running.isEmpty else { return .terminateNow }
         Task { @MainActor [controller] in
-            let notBack = await controller.iconsNotBack()
+            let notBack = await controller.iconsNotBack(running)
             if !notBack.isEmpty {
                 NSApp.activate()
                 let alert = NSAlert()

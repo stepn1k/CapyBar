@@ -23,6 +23,8 @@ public struct MenuBarItem: Sendable, Hashable, Identifiable {
 /// One scan: every status item found plus apps whose icon only MenuBarAgent knows of.
 public struct MenuBarScan: Sendable {
     public let items: [MenuBarItem]
+    /// Only these processes actually have a place in the bar. Hidden apps can still publish AX items.
+    public let slotPIDs: Set<pid_t>?
     /// Apps whose icon is folded behind macOS's overflow arrow; nil when MenuBarAgent did
     /// not answer in time, so the caller can keep what it knew.
     public let folded: Set<String>?
@@ -68,8 +70,9 @@ public enum MenuBarScanner {
             }
         }
         let swept = slots.withLock { $0.flatMap { $0 } }
-        let folded = agentPIDs.withLock { $0 }.map { foldedOwners(slotPIDs: $0, apps: apps, scanned: swept) }
-        return MenuBarScan(items: swept, folded: folded)
+        let slotPIDs = agentPIDs.withLock { $0 }
+        let folded = slotPIDs.map { foldedOwners(slotPIDs: $0, apps: apps, scanned: swept) }
+        return MenuBarScan(items: swept, slotPIDs: slotPIDs, folded: folded)
     }
 
     /// Apps with a place in MenuBarAgent's bar but no status item in the sweep: icons

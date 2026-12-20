@@ -38,6 +38,12 @@ func menuBarStallTests() {
         check(stalled == .checked(shown: ["a"], missing: ["b"]), "no slot for any process: didn't come back")
         let nothing = MenuBarStall.evaluateShown(expected: ["a": [], "b": []], slots: [10])
         check(nothing == .unknown, "nothing that publishes an item: no claim")
+        let folded = MenuBarStall.evaluateShown(
+            expected: ["folded": [5], "quiet": [6]], slots: [5], publishes: { _ in false })
+        check(folded == .checked(shown: ["folded"], missing: []), "a slot proves a return even without an AX item")
+        check(
+            MenuBarStall.evaluateShown(expected: ["quiet": [6]], slots: [], publishes: { _ in false }) == .unknown,
+            "a quiet process proves nothing")
         let mixed = MenuBarStall.evaluateShown(expected: ["a": [10], "quiet": []], slots: [10])
         check(mixed == .checked(shown: ["a"], missing: []), "an entry with nothing to look at is in neither")
         check(

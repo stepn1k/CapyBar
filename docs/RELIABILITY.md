@@ -15,13 +15,15 @@ The other direction matters as much: every switch CapyBar turned off must come b
 | A hidden app starts that MenuBarAgent hasn't listed yet | No entry to switch: the icon shows | Switches it off when the list file changes, and checks again 1, 3 and 10 s after the launch. Still unlisted after that: a note in the panel |
 | You switch a hidden app on in System Settings | It is on | Lets it go: the app leaves the cubby and the panel says why |
 | MenuBarAgent re-creates the entry of a hidden app (allowed by default) | It is on, with System Settings not in front | Switches it off again; the app stays in the cubby |
+| You switch a restored app off in System Settings | It is off | Respects the edit even if its icon has yet to appear. Both directions use the same 5-second grace period after leaving System Settings |
+| A restored app or its helper starts later | Its switch is on | Checks for its place in the bar after 1.5 s. A panel scan can also confirm it, including a folded icon |
 | The list file changes for any other reason | Whatever the writer did | Checks the list 0.3 s later |
-| MenuBarAgent stops applying the list (rare) | The file is right, the icons stay, and MenuBarAgent may later write its stale "off" back | 1.5 s after switching apps off, checks that they left the menu bar; 1.5 s after switching apps back on, that they came back. If not, the panel offers **Restart Menu Bar**. An app it switched back on that reads off again before its icon was seen is switched on again. CapyBar never restarts it by itself |
+| MenuBarAgent stops applying the list (rare) | The file is right, the icons stay, and MenuBarAgent may later write its stale "off" back | 1.5 s after switching apps off, checks that they left the menu bar; 1.5 s after switching apps back on, that they came back. If not, the panel offers **Restart Menu Bar**. CapyBar retries a stale "off" unless it detects a manual change in System Settings. CapyBar never restarts it by itself |
 | Accessibility taken away, or **Show All Icons** | — | Switches back on everything it switched off |
 | Quit, logout, restart, shutdown, `kill`, Homebrew uninstall | — | Switches back on everything it switched off before it exits. A Quit you chose says so if some stay off (no access to the list), and if icons didn't come back offers to restart the menu bar |
 | Restart and login | Switched back on at logout | Switches hidden apps off again at launch: their icons show until CapyBar starts |
 | A crash or force quit | They stay off | The next launch reconciles from the record. Holding Option while launching switches everything back on |
-| Access to the list file lost | They stay off | The panel asks for the file again. System Settings › Menu Bar switches them on meanwhile |
+| Access to the list file lost | They stay off | The panel asks for the file again. System Settings › Menu Bar switches them on meanwhile. The first successful check after access returns respects those changes |
 
 Several events at once (waking usually restarts MenuBarAgent too) make one check per kind of event, and a repeat replaces the checks still waiting. Nothing is checked while nothing is hidden and CapyBar has nothing to switch back. A read or write that fails leaves a record that still tells the truth, so the next check or launch finishes the job.
 

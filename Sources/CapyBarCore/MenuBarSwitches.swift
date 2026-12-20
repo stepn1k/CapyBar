@@ -32,10 +32,7 @@ public final class MenuBarSwitches {
         /// Keys of `switchedOn` that were CapyBar's records: now `released` until the caller
         /// sees their items drawn (`confirmShown`).
         public var released: Set<String> = []
-        /// Ledger keys the user switched back on in System Settings.
-        public var letGoKeys: Set<String> = []
-        /// Bundle IDs to take out of CapyBar's hidden set because of `letGoKeys`: the hidden
-        /// apps those entries switch, and everything that shares them.
+        /// Hidden apps to show because the user switched them back on in System Settings.
         public var letGo: Set<String> = []
         /// Wanted bundle IDs MenuBarAgent hasn't listed yet.
         public var unlisted: Set<String> = []
@@ -44,11 +41,8 @@ public final class MenuBarSwitches {
         /// Bundle IDs whose items the wanted switches turn off: the hidden apps, plus
         /// everything sharing their switches, which CapyBar's hidden set must include.
         public var covered: Set<String> = []
-        /// Entry keys the user had switched off that `lend` switched on (confirmed): to pass
-        /// as `relock` once the reveal ends.
-        public var lent: Set<String> = []
-        /// Keys of `relock` still on after this call: to pass again next time.
-        public var stillLent: Set<String> = []
+        /// User-owned switches still temporarily on after this transaction.
+        fileprivate var loans: Set<String> = []
         /// Keys left on because the ledger is full.
         public var overflow: Set<String> = []
         /// The change isn't confirmed: the list couldn't be read, the record couldn't be saved,
@@ -62,7 +56,13 @@ public final class MenuBarSwitches {
     private let prefs: Preferences
     private let ownBundleID: String
 
-    public private(set) var status: Status = .noList
+    /// Loans belong to this process only. Keep them through failed restores.
+    public private(set) var lentKeys: Set<String> = []
+    private var hasReconciled = false
+
+    public private(set) var status: Status = .noList {
+        didSet { if status != .ready { hasReconciled = false } }
+    }
 
     /// The app passes `ControlCenterListStore()`; tests pass a fake. There is no default on
     /// purpose, so nothing reaches the real list by accident.
@@ -85,28 +85,64 @@ public final class MenuBarSwitches {
 
     // MARK: - Reconcile
 
-    /// Reconciles the list with what CapyBar wants, with at most one write.
-    /// - Parameters:
-    ///   - wanted: bundle IDs to have switched off now (`Allowlist.switchedOff`); empty
-    ///     switches back on everything CapyBar switched off.
-    ///   - hidden: CapyBar's persistent hidden set, to map entries the user switched back on
-    ///     to the apps to show, even while nothing is wanted (paused, Option launch).
-    ///   - forceOn: bundle IDs the user just showed in CapyBar (switched on even if CapyBar
-    ///     didn't switch them off; never recorded).
-    ///   - lend: bundle IDs revealed for a click: switched on like `forceOn`; the user's own
-    ///     switches among them come back in `Outcome.lent`.
-    ///   - relock: keys lent earlier, switched back off (never recorded) unless held on.
-    ///   - userCanSwitch: false while the user can't be flipping switches (System Settings
-    ///     not in front): an entry CapyBar switched off that reads on was re-created by
-    ///     MenuBarAgent, so it is switched off again rather than let go.
+    /// Save a hide before switching off. Commit a show only after a successful
+    /// reconcile so a failed write leaves the original row available for a retry.
+    public func reconcile(
+        hidden: inout Set<String>, hiding: Bool, reveal: (target: String, group: Set<String>)?,
+        toggle: (id: String, hide: Bool)? = nil, settingsActive: Bool
+    ) -> Outcome {
+        var requested = hidden
+        var forceOn: Set<String> = []
+        if let toggle {
+            let apps = group(toggle.id)
+            if toggle.hide {
+                requested.formUnion(apps)
+                prefs.hidden = requested
+            } else {
+                requested.subtract(apps)
+                forceOn.insert(toggle.id)
+            }
+        }
+        let wanted =
+            hiding
+            ? Allowlist.switchedOff(hidden: requested, revealed: reveal?.group ?? [], ownBundleID: ownBundleID) : []
+        let outcome = apply(
+            hide: wanted, intent: requested, forceOn: forceOn,
+            lend: reveal.map { [$0.target] } ?? [], settingsActive: settingsActive)
+        var next = outcome.failed && !forceOn.isEmpty ? hidden : requested
+        next.formUnion(outcome.covered.filter(canGroup))
+        next.subtract(outcome.letGo)
+        if next != hidden {
+            hidden = next
+            if next != prefs.hidden { prefs.hidden = next }
+        }
+        return outcome
+    }
+
+    private func canGroup(_ id: String) -> Bool {
+        !TrackedApplications.isProtected(id, ownBundleID: ownBundleID)
+    }
+
     @discardableResult
-    public func apply(
+    package func apply(
         hide wanted: Set<String>, intent hidden: Set<String>, forceOn: Set<String> = [], lend: Set<String> = [],
-        relock: Set<String> = [], userCanSwitch: Bool = true
+        settingsActive: Bool = false
+    ) -> Outcome {
+        let source: SwitchPlan.ChangeSource = settingsActive ? .settings : (hasReconciled ? .background : .recovery)
+        let outcome = transact(
+            hide: wanted, intent: hidden, forceOn: forceOn, lend: lend, relock: lentKeys, source: source)
+        hasReconciled = status == .ready && !outcome.failed
+        lentKeys = outcome.loans
+        return outcome
+    }
+
+    private func transact(
+        hide wanted: Set<String>, intent hidden: Set<String>, forceOn: Set<String>, lend: Set<String>,
+        relock: Set<String>, source: SwitchPlan.ChangeSource
     ) -> Outcome {
         var failure = Outcome()
         failure.failed = true
-        failure.stillLent = relock
+        failure.loans = relock
         guard var list = load(restoring: true) else { return failure }
         let before = prefs.switchLedger
 
@@ -119,15 +155,14 @@ public final class MenuBarSwitches {
                 entries: entries, listedKeys: list.keyedBundleIDs, ledger: before,
                 wantedOff: restoreOnly ? [] : wanted, forceOn: restoreOnly ? [] : forceOn,
                 lend: restoreOnly ? [] : lend, relock: restoreOnly ? [] : relock, ownBundleID: ownBundleID,
-                userCanSwitch: userCanSwitch)
+                source: source)
             var outcome = Outcome()
             outcome.failed = restoreOnly && !(wanted.isEmpty && forceOn.isEmpty && lend.isEmpty && relock.isEmpty)
             outcome.unlisted = plan.unlisted
             outcome.unswitchable = plan.unswitchable
             outcome.overflow = plan.overflow
             outcome.covered = TrackedApplications.itemBundleIDs(ofKeys: plan.coveredKeys, in: entries)
-            outcome.stillLent = restoreOnly ? relock : plan.stillLent.union(plan.relock)
-            outcome.letGoKeys = plan.letGo
+            outcome.loans = restoreOnly ? relock : plan.stillLent.union(plan.relock)
             // A helper shared with a second hidden app stays in the panel. Showing the
             // first app in System Settings must never release the second one's switch.
             if !plan.letGo.isEmpty {
@@ -204,7 +239,7 @@ public final class MenuBarSwitches {
     private func write(_ data: Data, plan: SwitchPlan, outcome: Outcome) -> Outcome {
         var outcome = outcome
         // Until the read-back says otherwise, a lend may have landed.
-        outcome.lent = plan.lent
+        outcome.loans.formUnion(plan.lent)
         if !store.write(data) {
             outcome.failed = true
             fail("couldn't write the list", marker: "write")
@@ -223,6 +258,7 @@ public final class MenuBarSwitches {
         for key in plan.turnOff.union(plan.turnOn) {
             let state = TrackedApplications.state(of: key, in: now)
             if state == false {
+                outcome.loans.remove(key)
                 if plan.turnOff.contains(key) { outcome.switchedOff.insert(key) }
                 if ledger.states[key] != nil { ledger.states[key] = .off }
             } else if state == true {
@@ -240,8 +276,6 @@ public final class MenuBarSwitches {
             prefs.switchLedger = ledger
             _ = prefs.synchronize()
         }
-        outcome.lent = plan.lent.intersection(outcome.switchedOn)
-        outcome.stillLent.subtract(outcome.switchedOff)
         if outcome.switchedOff != plan.turnOff || outcome.switchedOn != plan.turnOn { outcome.failed = true }
         logger.info(
             "switched off \(outcome.switchedOff.count, privacy: .public), on \(outcome.switchedOn.count, privacy: .public) \(LogEvent.switchesApplied.tag("off=\(outcome.switchedOff.count) on=\(outcome.switchedOn.count)"), privacy: .public)"
@@ -254,26 +288,28 @@ public final class MenuBarSwitches {
     /// Switches back on every entry CapyBar switched off: at Quit, Uninstall, an Option-held
     /// launch, a pause. True when nothing visible is left switched off by CapyBar (records of
     /// entries MenuBarAgent no longer lists may stay; there is nothing to show for them).
-    /// False without access: the record is kept and the next launch with access finishes it.
+    /// An outstanding loan also prevents completion. It can only be retried before exit.
     /// `letGo` are apps the user switched back on in System Settings meanwhile: the caller
     /// takes them out of its hidden set, or the next launch would hide them again.
     @discardableResult
     public func restoreAll(
-        intent hidden: Set<String> = [], relock: Set<String> = [], userCanSwitch: Bool = true
+        intent hidden: Set<String> = [], settingsActive: Bool = false
     ) -> Restored {
-        let outcome = apply(hide: [], intent: hidden, relock: relock, userCanSwitch: userCanSwitch)
-        let complete = isRestored
+        let outcome = apply(hide: [], intent: hidden, settingsActive: settingsActive)
+        let complete = isRestored(after: outcome)
         logger.info(
             "restore \(complete ? "complete" : "incomplete", privacy: .public) \(LogEvent.switchesRestored.tag("n=\(outcome.switchedOn.count) complete=\(complete)"), privacy: .public)"
         )
         return (complete, outcome.letGo)
     }
 
-    /// Whether no record names an entry the list still has off (dormant and released
-    /// records don't count). Without a readable list that is known only when no such
-    /// record is left.
-    private var isRestored: Bool {
-        let held = Set(prefs.switchLedger.states.filter { $0.value != .released }.keys)
+    /// An unreadable list cannot confirm a pending restore. Dormant records are
+    /// harmless only while the list still lacks their entries.
+    private func isRestored(after outcome: Outcome) -> Bool {
+        guard lentKeys.isEmpty else { return false }
+        let records = ledger
+        guard !outcome.failed else { return records.isEmpty }
+        let held = Set(records.states.filter { $0.value != .released }.keys)
         guard !held.isEmpty else { return true }
         guard let list = load(restoring: true) else { return false }
         return held.isDisjoint(with: list.keyedBundleIDs)
@@ -288,9 +324,7 @@ public final class MenuBarSwitches {
     /// Entries CapyBar switched back on that MenuBarAgent hasn't been seen to apply yet.
     public var releasedKeys: Set<String> { Set(ledger.states.filter { $0.value == .released }.keys) }
 
-    /// The items of these released entries were seen drawn, or MenuBarAgent was seen to
-    /// apply a later change or restarted: it applied them, so their records end. Keys in
-    /// any other state are left alone.
+    /// Only a slot belonging to this entry or its helper confirms a return.
     public func confirmShown(_ keys: Set<String>) {
         var ledger = prefs.switchLedger
         let done = keys.filter { ledger.states[$0] == .released }
@@ -305,10 +339,11 @@ public final class MenuBarSwitches {
 
     // MARK: - Questions about the list
 
-    /// Other apps whose items go with `bundleID`'s: one entry switches them all.
-    public func sharing(_ bundleID: String) -> Set<String> {
-        guard let list = load() else { return [] }
-        return TrackedApplications.sharing(bundleID, in: list.entries, ownBundleID: ownBundleID)
+    /// Everything sharing the switch moves together, except protected apps.
+    public func group(_ id: String) -> Set<String> {
+        guard let list = load() else { return [id] }
+        let shared = TrackedApplications.sharing(id, in: list.entries, ownBundleID: ownBundleID)
+        return shared.filter(canGroup).union([id])
     }
 
     /// The row each of `bundleIDs` goes under in the app list (`TrackedApplications.row`),
@@ -326,6 +361,25 @@ public final class MenuBarSwitches {
     public func itemBundleIDs(ofKeys keys: Set<String>) -> Set<String> {
         guard let list = load() else { return keys }
         return TrackedApplications.itemBundleIDs(ofKeys: keys, in: list.entries)
+    }
+
+    /// Build a per-switch map for a check from one list snapshot. A helper with
+    /// its own switch cannot confirm the return of another app's icon.
+    public func runningProcesses(ofKeys keys: Set<String>, byID: [String: Set<pid_t>]) -> [String: Set<pid_t>] {
+        guard !keys.isEmpty, let list = load() else { return [:] }
+        let entries = list.entries
+        let listed = Set(entries.map(\.bundleID))
+        let ambiguous = TrackedApplications.ambiguousKeys(in: entries)
+        var result: [String: Set<pid_t>] = [:]
+        for entry in entries
+        where keys.contains(entry.bundleID) && entry.isAllowed && !ambiguous.contains(entry.bundleID) {
+            var pids = byID[entry.bundleID] ?? []
+            for helper in entry.itemBundleIDs where !listed.contains(helper) {
+                pids.formUnion(byID[helper] ?? [])
+            }
+            if !pids.isEmpty { result[entry.bundleID, default: []].formUnion(pids) }
+        }
+        return result
     }
 
     /// Whether the entries switching `bundleID` are on: nil when none can be switched.
@@ -358,6 +412,7 @@ public final class MenuBarSwitches {
             status = .noList
             return nil
         case .syncFailed:
+            hasReconciled = false
             fail("couldn't synchronize the list", marker: "sync")
             return nil
         case .value(let value):

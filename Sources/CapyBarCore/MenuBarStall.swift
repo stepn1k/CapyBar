@@ -45,20 +45,22 @@ public enum MenuBarStall {
         case checked(shown: Set<String>, missing: Set<String>)
     }
 
-    /// - Parameters:
-    ///   - expected: per entry key just switched back on, the running processes of its
-    ///     apps that publish a status item (so should get a slot once MenuBarAgent applies
-    ///     the switch). One of them with a slot is enough: an entry often switches a helper
-    ///     while the app it is keyed by draws nothing.
-    ///   - slots: `MenuBarScanner.agentSlotPIDs()`, nil when MenuBarAgent didn't answer.
-    public static func evaluateShown(expected: [String: Set<pid_t>], slots: Set<pid_t>?) -> ShownVerdict {
-        let checkable = expected.filter { !$0.value.isEmpty }
-        guard !checkable.isEmpty, let slots else { return .unknown }
+    /// A slot proves a return even for a folded icon with no published AX item.
+    /// Without a slot, only an app publishing an item is known to be missing one.
+    public static func evaluateShown(
+        expected: [String: Set<pid_t>], slots: Set<pid_t>?, publishes: (pid_t) -> Bool = { _ in true }
+    ) -> ShownVerdict {
+        guard let slots else { return .unknown }
         var shown: Set<String> = []
         var missing: Set<String> = []
-        for (key, pids) in checkable {
-            if pids.isDisjoint(with: slots) { missing.insert(key) } else { shown.insert(key) }
+        for (key, pids) in expected {
+            if !pids.isDisjoint(with: slots) {
+                shown.insert(key)
+            } else if pids.contains(where: publishes) {
+                missing.insert(key)
+            }
         }
+        guard !shown.isEmpty || !missing.isEmpty else { return .unknown }
         return .checked(shown: shown, missing: missing)
     }
 }

@@ -1,10 +1,8 @@
 import CapyBarCore
 import Foundation
 
-/// The decisions `CubbyController` makes, wired the same way (`apply()`, the reveal, quit,
-/// let-go), on top of the real `Allowlist` and `MenuBarSwitches` with a fake list. It walks
-/// whole user journeys across modules, so a change in one piece that breaks another shows
-/// up here. A "relaunch" is a new session on the same list and settings.
+/// Only the UI and external events are faked. The production switch policy handles
+/// explicit shows, shared switches, temporary reveals, access gaps and shutdown.
 @MainActor
 private final class Session {
     let own = "app.capybar.CapyBar"
@@ -14,8 +12,7 @@ private final class Session {
     var hidden: Set<String>
     var revealSession: (target: String, group: Set<String>)?
     var revealed: Set<String> { revealSession?.group ?? [] }
-    var pendingShow: Set<String> = []
-    var lentKeys: Set<String> = []
+    var lentKeys: Set<String> { switches.lentKeys }
     var isPaused = false
     var isTrusted = true
     var unlisted: Set<String> = []
@@ -35,50 +32,19 @@ private final class Session {
 
     var wantsHiding: Bool { isTrusted && !isPaused }
 
-    /// `CubbyController.apply`.
-    func apply() {
-        let wanted = wantsHiding ? Allowlist.switchedOff(hidden: hidden, revealed: revealed, ownBundleID: own) : []
-        let outcome = switches.apply(
-            hide: wanted, intent: hidden, forceOn: pendingShow, lend: revealSession.map { [$0.target] } ?? [],
-            relock: lentKeys)
-        pendingShow = []
-        lentKeys = outcome.stillLent.union(outcome.lent)
-        if !outcome.letGo.isEmpty {
-            hidden.subtract(outcome.letGo)
-            prefs.hidden = hidden
-        }
-        // `coverSharedSwitches`.
-        let extra = outcome.covered.subtracting(hidden).subtracting(outcome.letGo).filter {
-            $0 != own && !Allowlist.isAppleProcess($0)
-        }
-        if !extra.isEmpty {
-            hidden.formUnion(extra)
-            prefs.hidden = hidden
-        }
-        unlisted = outcome.unlisted
-        lastOutcome = outcome
-    }
-
-    /// `CubbyController.group`: one switch takes every app its entry lists.
-    func group(_ id: String) -> Set<String> {
-        switches.sharing(id).filter { $0 != own && !Allowlist.isAppleProcess($0) }.union([id])
+    func apply(toggle: (id: String, hide: Bool)? = nil, settingsActive: Bool = false) {
+        lastOutcome = switches.reconcile(
+            hidden: &hidden, hiding: wantsHiding, reveal: revealSession, toggle: toggle,
+            settingsActive: settingsActive)
+        unlisted = lastOutcome.unlisted
     }
 
     func setHidden(_ isHidden: Bool, _ id: String) {
-        let apps = group(id)
-        if isHidden {
-            hidden.formUnion(apps)
-            pendingShow.subtract(apps)
-        } else {
-            hidden.subtract(apps)
-            pendingShow.insert(id)
-        }
-        prefs.hidden = hidden
-        apply()
+        apply(toggle: (id, isHidden))
     }
 
     func beginReveal(_ id: String) {
-        revealSession = (id, group(id))
+        revealSession = (id, switches.group(id))
         apply()
     }
 
@@ -89,8 +55,8 @@ private final class Session {
 
     /// `missedIcon`: the revealed app showed no status item.
     func missed(_ id: String, isDockApp: Bool, hasSlot: Bool) {
-        let missing = Allowlist.missingIcon(isDockApp: isDockApp, hasSlot: hasSlot)
         endReveal()
+        let missing = Allowlist.missingIcon(isDockApp: isDockApp, hasSlot: hasSlot, unlisted: unlisted.contains(id))
         switch missing {
         case .folded: report = "no room"
         case .none:
@@ -102,8 +68,7 @@ private final class Session {
 
     /// `prepareToQuit`: every switch CapyBar turned off goes back on.
     func quit() -> Bool {
-        let (complete, letGo) = switches.restoreAll(intent: hidden, relock: lentKeys)
-        lentKeys = []
+        let (complete, letGo) = switches.restoreAll(intent: hidden)
         hidden.subtract(letGo)
         prefs.hidden = hidden
         return complete
@@ -162,11 +127,22 @@ func regressionTests() {
 
     section("Regression: an app without an icon")
     withTestDefaults { _, prefs in
-        let session = Session(list(), prefs)
+        let store = list()
+        let session = Session(store, prefs)
+        session.setHidden(true, browser)
+        session.beginReveal(browser)
+        session.missed(browser, isDockApp: true, hasSlot: false)
+        check(session.iconless == [browser] && session.report == "no icon", "an unlisted Dock app has no icon")
         session.setHidden(true, alpha)
+        store.failWrites = true
         session.beginReveal(alpha)
+        check(session.lastOutcome.failed, "the attempted reveal failed")
         session.missed(alpha, isDockApp: true, hasSlot: false)
-        check(session.iconless == [alpha] && session.report == "no icon", "a Dock app with no place has no icon")
+        check(!session.iconless.contains(alpha) && session.report == "not found", "a failed reveal can be retried")
+        store.failWrites = false
+        session.beginReveal(alpha)
+        check(!session.isOff(alpha), "the next reveal works")
+        session.endReveal()
         session.setHidden(true, charlie)
         session.beginReveal(charlie)
         session.missed(charlie, isDockApp: false, hasSlot: false)
@@ -218,6 +194,59 @@ func regressionTests() {
         check(safe.isOff(bravo) && !safe.isOff(charlie), "Hide Again hides Bravo only")
     }
 
+    section("Regression: a failed reveal cannot confirm another app's return")
+    withTestDefaults { _, prefs in
+        let store = list()
+        let session = Session(store, prefs)
+        session.setHidden(true, alpha)
+        session.setHidden(true, bravo)
+        session.setHidden(false, bravo)
+        session.beginReveal(alpha)
+        session.endReveal()
+        let absent = MenuBarStall.evaluate(expectedGone: [1: alpha], unlistedRunning: [:], slots: [])
+        check(absent == .fine && session.switches.releasedKeys == [bravo], "Alpha gone tells us nothing about Bravo")
+        store.set(bravo, allowed: false)
+        session.apply()
+        check(!session.isOff(bravo) && session.isOff(alpha), "a stale off for Bravo still gets repaired")
+    }
+
+    section("Regression: a manual change while the list cannot be read")
+    withTestDefaults { _, prefs in
+        let store = list()
+        let first = Session(store, prefs)
+        first.setHidden(true, alpha)
+        store.access = .needsGrant
+        store.set(alpha, allowed: true)
+        let next = Session(store, prefs)
+        check(next.lastOutcome.failed, "launch without access cannot establish a baseline")
+        store.access = .granted
+        next.apply()
+        check(!next.isOff(alpha) && next.hidden.isEmpty, "first successful read respects a manual on")
+        next.setHidden(true, alpha)
+        store.set(alpha, allowed: true)
+        next.apply()
+        check(next.isOff(alpha), "a new entry in the background is hidden again")
+        store.failSync = true
+        next.apply()
+        store.set(alpha, allowed: true)
+        store.failSync = false
+        next.apply()
+        check(!next.isOff(alpha) && next.hidden.isEmpty, "a read failure mid-session resets the baseline")
+    }
+    withTestDefaults { _, prefs in
+        let store = list()
+        let session = Session(store, prefs)
+        session.setHidden(true, alpha)
+        session.setHidden(false, alpha)
+        store.set(alpha, allowed: false)
+        let before = store.writes
+        session.apply(settingsActive: true)
+        check(
+            session.isOff(alpha) && store.writes == before && prefs.switchLedger.isEmpty,
+            "a manual off while waiting for the icon wins, even with no running process")
+        check(session.quit() && session.isOff(alpha), "Quit leaves that switch alone")
+    }
+
     section("Regression: the user switches an app back on in System Settings")
     withTestDefaults { _, prefs in
         let store = list()
@@ -226,7 +255,7 @@ func regressionTests() {
         check(session.hidden == [helper, outer], "a helper takes the app whose entry lists it")
         check(session.isOff(outer), "one switch: the outer app's entry")
         store.set(outer, allowed: true)
-        session.apply()
+        session.apply(settingsActive: true)
         check(session.hidden.isEmpty, "let go: both leave the cubby")
         check(!session.isOff(outer) && store.writes == 1, "and CapyBar doesn't switch it off again")
         check(prefs.switchLedger.isEmpty, "nor keeps a record of it")
@@ -316,6 +345,33 @@ func regressionTests() {
         check(session.quit() && store.isAllowed(users) == false, "Quit during the reveal puts it back off")
     }
 
+    section("Regression: an explicit show and a loan survive a refused write")
+    withTestDefaults { _, prefs in
+        let store = list()
+        let session = Session(store, prefs)
+        session.setHidden(true, users)
+        store.failWrites = true
+        session.setHidden(false, users)
+        check(
+            session.isOff(users) && session.hidden.contains(users) && prefs.hidden.contains(users),
+            "a rejected show keeps the app available to retry")
+        store.failWrites = false
+        session.setHidden(false, users)
+        check(!session.isOff(users) && session.hidden.isEmpty, "a second show succeeds")
+    }
+    withTestDefaults { _, prefs in
+        let store = list()
+        let session = Session(store, prefs)
+        session.setHidden(true, users)
+        session.beginReveal(users)
+        store.failWrites = true
+        check(!session.quit() && session.lentKeys == [users], "Quit reports an outstanding loan")
+        store.failWrites = false
+        check(
+            session.quit() && session.isOff(users) && prefs.switchLedger.isEmpty,
+            "a second restore retries the loan without recording it")
+    }
+
     section("Regression: two apps share a helper")
     withTestDefaults { _, prefs in
         let store = list()
@@ -342,7 +398,7 @@ func regressionTests() {
         session.setHidden(true, outer)
         session.setHidden(true, "com.other")
         store.set(outer, allowed: true)
-        session.apply()
+        session.apply(settingsActive: true)
         check(session.hidden == ["com.other", helper], "System Settings releases just the owner it switched on")
         session.apply()
         check(session.isOff("com.other") && !session.isOff(outer), "the second owner stays hidden on the next check")

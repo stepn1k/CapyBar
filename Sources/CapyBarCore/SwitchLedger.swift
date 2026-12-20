@@ -15,9 +15,7 @@ public enum SwitchState: String, Sendable, CaseIterable {
     case gone
     /// CapyBar switched the entry back on and the read-back confirmed it, but MenuBarAgent
     /// hasn't been seen to apply it yet. MenuBarAgent can stop applying the list and later
-    /// write its stale "off" back, so until the item is seen drawn (or MenuBarAgent is
-    /// proven to apply changes, or restarts) an "off" here is MenuBarAgent's, not the
-    /// user's: the entry is switched on again.
+    /// write its stale "off" back. A manual change in System Settings ends the watch.
     case released
 }
 
@@ -46,10 +44,10 @@ public struct SwitchLedger: Equatable, Sendable {
 /// | ledger \ list | on | off | no entry |
 /// |---|---|---|---|
 /// | `turningOff` | the write never landed: forget (switched off again if wanted) | landed: as `off` | `gone` |
-/// | `off` | the user switched it on: let go (unless `userCanSwitch` is false: MenuBarAgent re-created it, as `gone`) | ours: kept if wanted, else switched on | `gone` |
+/// | `off` | the user switched it on: let go (unless running in the background: MenuBarAgent re-created it, as `gone`) | ours: kept if wanted, else switched on | `gone` |
 /// | `turningOn` | landed: `released` | didn't land: as `off` | `gone` |
 /// | `gone` | listed again, on: forget (switched off again if wanted) | as `off` | `gone` |
-/// | `released` | kept until the caller confirms it drawn (switched off again if wanted) | MenuBarAgent wrote its stale value back: as `off` | forget |
+/// | `released` | kept until the caller confirms it drawn (switched off again if wanted) | manual edit: forget, otherwise as `off` | forget |
 ///
 /// A `gone` record stays: MenuBarAgent lists removed entries again, and one that comes
 /// back off and is no longer wanted is switched on. A key listed twice with different
@@ -60,13 +58,9 @@ public struct SwitchPlan: Equatable, Sendable {
     /// Entry keys to switch on now: CapyBar's own records no longer wanted, plus `forceOn`
     /// and `lend`.
     public var turnOn: Set<String> = []
-    /// Ledger keys to drop without a write.
-    public var forget: Set<String> = []
     /// Ledger keys the user switched back on (System Settings): no longer CapyBar's.
     public var letGo: Set<String> = []
-    /// `off` keys that read on while the user can't have switched them (`userCanSwitch`
-    /// false): MenuBarAgent re-created the entry, allowed by default. Handled as `gone`
-    /// records listed again: switched off again if still wanted, else forgotten.
+    /// Keys that MenuBarAgent appears to have re-created in the background.
     public var relisted: Set<String> = []
     /// `released` keys that read off again: MenuBarAgent wrote its stale value back. They
     /// are CapyBar's again, so they go back on unless wanted off.
@@ -94,6 +88,10 @@ public struct SwitchPlan: Equatable, Sendable {
 
     public init() {}
 
+    public enum ChangeSource: Sendable {
+        case recovery, settings, background
+    }
+
     /// - Parameters:
     ///   - wantedOff: bundle IDs CapyBar wants hidden now (`Allowlist.switchedOff`).
     ///   - forceOn: bundle IDs the user just showed in CapyBar: their entries are switched
@@ -106,9 +104,8 @@ public struct SwitchPlan: Equatable, Sendable {
     ///   - listedKeys: every bundle key in the list, including entries CapyBar can't read
     ///     (their records stay `off`, not `gone`); by default the keys of `entries`.
     ///   - maxEntries: the ledger never grows past this; extra keys stay on.
-    ///   - userCanSwitch: whether an "on" CapyBar didn't write can be the user's (System
-    ///     Settings in front, or CapyBar just started). When false, an `off` record that
-    ///     reads on is MenuBarAgent re-creating the entry, not the user's choice.
+    ///   - source: after a gap, accept switches the user turned on while CapyBar
+    ///     couldn't read the list. Only a live Settings edit overrides stale-off recovery.
     public static func make(
         entries: [TrackedApplications.Entry],
         listedKeys: Set<String>? = nil,
@@ -119,7 +116,7 @@ public struct SwitchPlan: Equatable, Sendable {
         relock: Set<String> = [],
         ownBundleID own: String,
         maxEntries: Int = Preferences.maxEntries,
-        userCanSwitch: Bool = true
+        source: ChangeSource = .recovery
     ) -> SwitchPlan {
         var plan = SwitchPlan()
         let state = { (key: String) in TrackedApplications.state(of: key, in: entries) }
@@ -132,16 +129,18 @@ public struct SwitchPlan: Equatable, Sendable {
         for (key, recorded) in ledger.states {
             switch (recorded, state(key)) {
             case (.turningOff, true), (.gone, true):
-                plan.forget.insert(key)
+                break
             case (.turningOn, true), (.released, true):
                 released.insert(key)
-            case (.off, true) where userCanSwitch:
-                plan.letGo.insert(key)
-            case (.off, true):
+            case (.off, true) where source == .background:
                 plan.relisted.insert(key)
-                plan.forget.insert(key)
-            case (.released, nil):
-                plan.forget.insert(key)
+            case (.off, true):
+                plan.letGo.insert(key)
+            case (.released, nil) where !listed.contains(key):
+                break
+            case (.released, false) where source == .settings:
+                // The user turned it off. A later restore must leave it alone.
+                break
             case (.released, false):
                 plan.stale.insert(key)
                 ours.insert(key)
@@ -169,16 +168,18 @@ public struct SwitchPlan: Equatable, Sendable {
         let forced = explicitKeys(forceOn)
         let lending = explicitKeys(lend)
         plan.turnOn.formUnion(forced.union(lending).filter { state($0) == false })
-        plan.lent = lending.subtracting(forced).subtracting(ledger.keys).filter { state($0) == false }
+        plan.lent = lending.subtracting(forced).subtracting(ours).filter { state($0) == false }
         // A lent key the user showed in CapyBar meanwhile stays on and is theirs again.
-        let lentNow = relocking.subtracting(forced).filter(allowed)
-        plan.stillLent = lentNow.intersection(lending)
+        let loans = relocking.subtracting(forced)
+        let lentNow = loans.filter(allowed)
+        // Conflicting duplicates cannot be relocked safely yet.
+        plan.stillLent = lentNow.intersection(lending).union(loans.filter { listed.contains($0) && state($0) == nil })
         plan.relock = lentNow.subtracting(lending)
 
         // Write-ahead ledger: CapyBar's off records, then what this plan switches.
         var pending = SwitchLedger()
         for key in ours.subtracting(plan.turnOn) { pending.states[key] = listed.contains(key) ? .off : .gone }
-        for key in plan.turnOn where ledger.states[key] != nil { pending.states[key] = .turningOn }
+        for key in plan.turnOn.intersection(ours) { pending.states[key] = .turningOn }
         // Released records stay in the ledger, kept or switched off again: they take room too.
         let room = max(0, maxEntries - pending.states.count - released.count)
         let fresh = desired.filter(allowed).subtracting(plan.relock).subtracting(released)
@@ -188,7 +189,6 @@ public struct SwitchPlan: Equatable, Sendable {
         for key in plan.turnOff.subtracting(plan.relock) { pending.states[key] = .turningOff }
         // Still on and not wanted: keep watching for MenuBarAgent's stale "off".
         for key in released.subtracting(plan.turnOff) { pending.states[key] = .released }
-        plan.forget.subtract(plan.turnOff)
         plan.coveredKeys = desired.subtracting(plan.overflow)
         plan.pending = pending
         return plan

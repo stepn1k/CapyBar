@@ -9,11 +9,11 @@ func switchPlanTests() {
     func plan(
         _ entries: [TrackedApplications.Entry], ledger: [String: SwitchState] = [:], wanted: Set<String>,
         forceOn: Set<String> = [], lend: Set<String> = [], relock: Set<String> = [], max: Int = 5_000,
-        userCanSwitch: Bool = true
+        source: SwitchPlan.ChangeSource = .recovery
     ) -> SwitchPlan {
         SwitchPlan.make(
             entries: entries, ledger: SwitchLedger(ledger), wantedOff: wanted, forceOn: forceOn, lend: lend,
-            relock: relock, ownBundleID: own, maxEntries: max, userCanSwitch: userCanSwitch)
+            relock: relock, ownBundleID: own, maxEntries: max, source: source)
     }
 
     section("SwitchPlan: switching off and on")
@@ -33,19 +33,19 @@ func switchPlanTests() {
     do {
         let again = plan([entry("a", true)], ledger: ["a": .turningOff], wanted: ["a"])
         check(
-            again.turnOff == ["a"] && !again.forget.contains("a"),
+            again.turnOff == ["a"] && again.pending.states["a"] == .turningOff,
             "write never landed, still wanted: switched off again")
         check(again.letGo.isEmpty, "and it is not mistaken for the user's choice")
         let dropped = plan([entry("a", true)], ledger: ["a": .turningOff], wanted: [])
         check(
-            dropped.forget == ["a"] && !dropped.writes && dropped.pending.isEmpty, "never landed, not wanted: forgotten"
+            !dropped.writes && dropped.pending.isEmpty, "never landed, not wanted: forgotten"
         )
         let landed = plan([entry("a", false)], ledger: ["a": .turningOff], wanted: ["a"])
         check(landed.pending == SwitchLedger(["a": .off]) && !landed.writes, "landed: as off")
         let landedUnwanted = plan([entry("a", false)], ledger: ["a": .turningOff], wanted: [])
         check(landedUnwanted.turnOn == ["a"], "landed and no longer wanted: switched on")
         let gone = plan([], ledger: ["a": .turningOff], wanted: [])
-        check(gone.pending == SwitchLedger(["a": .gone]) && gone.forget.isEmpty, "entry gone: kept as a dormant record")
+        check(gone.pending == SwitchLedger(["a": .gone]), "entry gone: kept as a dormant record")
     }
 
     section("SwitchPlan: reconcile, ledger off")
@@ -75,7 +75,7 @@ func switchPlanTests() {
             recreated.turnOff == ["a"] && recreated.pending == SwitchLedger(["a": .turningOff]),
             "still hidden in CapyBar: switched off again")
         let unwanted = plan([entry("a", true)], ledger: ["a": .gone], wanted: [])
-        check(unwanted.forget == ["a"] && !unwanted.writes, "listed again, on, no longer wanted: forgotten")
+        check(unwanted.pending.isEmpty && !unwanted.writes, "listed again, on, no longer wanted: forgotten")
         let backOff = plan([entry("a", false)], ledger: ["a": .gone], wanted: ["a"])
         check(backOff.pending == SwitchLedger(["a": .off]) && !backOff.writes, "listed again, off: ours, as off")
         let still = plan([], ledger: ["a": .gone], wanted: [])
@@ -86,7 +86,7 @@ func switchPlanTests() {
     do {
         let landed = plan([entry("a", true)], ledger: ["a": .turningOn], wanted: [])
         check(
-            landed.forget.isEmpty && landed.pending == SwitchLedger(["a": .released]) && landed.letGo.isEmpty
+            landed.pending == SwitchLedger(["a": .released]) && landed.letGo.isEmpty
                 && !landed.writes,
             "landed: released, watched until seen drawn")
         let failed = plan([entry("a", false)], ledger: ["a": .turningOn], wanted: [])
@@ -103,12 +103,12 @@ func switchPlanTests() {
         check(
             user.letGo == ["a"] && user.relisted.isEmpty && !user.writes, "System Settings in front: the user's, let go"
         )
-        let again = plan([entry("a", true)], ledger: ["a": .off], wanted: ["a"], userCanSwitch: false)
+        let again = plan([entry("a", true)], ledger: ["a": .off], wanted: ["a"], source: .background)
         check(
             again.letGo.isEmpty && again.relisted == ["a"] && again.turnOff == ["a"]
                 && again.pending == SwitchLedger(["a": .turningOff]),
             "nobody could have flipped it: MenuBarAgent's new entry, switched off again")
-        let restoring = plan([entry("a", true)], ledger: ["a": .off], wanted: [], userCanSwitch: false)
+        let restoring = plan([entry("a", true)], ledger: ["a": .off], wanted: [], source: .background)
         check(
             restoring.letGo.isEmpty && restoring.pending.isEmpty && !restoring.writes,
             "not wanted (Quit): nothing to switch, and the app stays hidden in CapyBar")
@@ -125,6 +125,10 @@ func switchPlanTests() {
             stale.stale == ["a"] && stale.turnOn == ["a"] && stale.pending == SwitchLedger(["a": .turningOn])
                 && stale.letGo.isEmpty,
             "off again: MenuBarAgent's stale value, switched on again")
+        let manual = plan([entry("a", false)], ledger: ["a": .released], wanted: [], source: .settings)
+        check(!manual.writes && manual.pending.isEmpty, "a manual off ends the watch")
+        let loan = plan([entry("a", false)], ledger: ["a": .released], wanted: [], lend: ["a"], source: .settings)
+        check(loan.lent == ["a"] && loan.pending.isEmpty, "a reveal during a manual off borrows the user's switch")
         let staleWanted = plan([entry("a", false)], ledger: ["a": .released], wanted: ["a"])
         check(
             staleWanted.pending == SwitchLedger(["a": .off]) && !staleWanted.writes,
@@ -134,7 +138,7 @@ func switchPlanTests() {
             hideAgain.turnOff == ["a"] && hideAgain.pending == SwitchLedger(["a": .turningOff]),
             "hidden again: switched off and recorded")
         let gone = plan([], ledger: ["a": .released], wanted: [])
-        check(gone.forget == ["a"] && gone.pending.isEmpty, "entry gone: nothing left to show, forgotten")
+        check(gone.pending.isEmpty, "entry gone: nothing left to show, forgotten")
         let full = plan(
             [entry("a", true), entry("b", true)], ledger: ["a": .released], wanted: ["a", "b"], max: 1)
         check(full.turnOff == ["a"] && full.overflow == ["b"], "a released record keeps its place in a full record")

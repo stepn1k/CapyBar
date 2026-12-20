@@ -374,6 +374,7 @@ final class CubbyController {
     /// The panel closed: what it showed has been seen. Safe to call more than once.
     func panelClosed() {
         isPanelOpen = false
+        shownRows.panelClosed()
         // Closing the panel ends this try at adding CapyBar: no spinner left waiting, and
         // the next open reads the grant afresh. A grant made later still takes effect.
         if accessSetup.phase != .idle { accessSetup.stop() }
@@ -390,7 +391,7 @@ final class CubbyController {
             guard isPaused != oldValue else { return }
             if isPaused {
                 switchKeeper.cancel()
-                cancelStallCheck()
+                stallChecks.cancel()
                 if !isNotShown { menuBarProblem = nil }
                 notes.everythingShown()
             }
@@ -445,17 +446,13 @@ final class CubbyController {
     /// Apps with an icon in the bar that the item scan did not find, typically folded
     /// behind macOS's overflow arrow.
     @ObservationIgnored private var unscannedOwners: Set<String> = []
+    /// Settings rows stay under the pointer until this panel closes.
+    @ObservationIgnored private var shownRows = ShownRows()
     /// Pause hiding for the group, but only the clicked app can borrow a user's switch.
     @ObservationIgnored private var revealSession: (target: String, group: Set<String>)?
     private var revealed: Set<String> { revealSession?.group ?? [] }
-    /// Apps the user just showed in CapyBar: their switches go on even if CapyBar didn't
-    /// turn them off (`MenuBarSwitches.apply`'s `forceOn`).
-    @ObservationIgnored private var pendingShow: Set<String> = []
     /// Hidden apps MenuBarAgent hasn't listed yet: their icons still show until it does.
     @ObservationIgnored private var unlisted: Set<String> = []
-    /// Entry keys the user had switched off that a reveal switched on: switched back off,
-    /// unrecorded, once the reveal ends (they stay the user's, never CapyBar's).
-    @ObservationIgnored private var lentKeys: Set<String> = []
     @ObservationIgnored private var runningObservation: NSKeyValueObservation?
     @ObservationIgnored private var lastRunning: Set<String> = []
     /// Never-seen apps waiting for their status-item check, with the time after which
@@ -507,7 +504,7 @@ final class CubbyController {
         case stalled
         /// Hidden apps still drawn that MenuBarAgent hasn't listed, by bundle ID.
         case unlisted(Set<String>)
-        /// Apps CapyBar switched back on whose icons didn't come back, by bundle ID:
+        /// Entries whose icons didn't come back, by switch key:
         /// MenuBarAgent stopped applying changes. Said also while nothing is hidden.
         case notShown(Set<String>)
     }
@@ -523,9 +520,6 @@ final class CubbyController {
     @ObservationIgnored private lazy var shownChecks = StallCheckSchedule { [weak self] keys, generation in
         self?.runShownCheck(keys, generation: generation)
     }
-    /// Entries CapyBar had switched back on when the waiting stall check was scheduled. If
-    /// MenuBarAgent applies that later switch-off, it applied these too.
-    @ObservationIgnored private var releasedBeforeStallCheck: Set<String> = []
     /// The next stall check also looks for hidden apps still waiting for their entry.
     @ObservationIgnored private var checksUnlisted = false
     /// Quit, logout or Uninstall is under way: nothing hides any more, only the restore runs.
@@ -632,7 +626,7 @@ final class CubbyController {
         considerNewApps(running.subtracting(known))
         // The launch reconcile: after a crash this is what puts the switches right again.
         switchKeeper.reconcileNow(.launch)
-        launchReconciled = true
+        scanItems()
     }
 
     /// Renews access to the list file from the bookmark saved when the user picked it. Also
@@ -680,22 +674,14 @@ final class CubbyController {
     private static let settingsGrace: Duration = .seconds(5)
     @ObservationIgnored private var lastFrontmostID: String?
     @ObservationIgnored private var settingsLeftAt: ContinuousClock.Instant?
-    /// The launch reconcile ran: from now on, an "on" nobody could have flipped is
-    /// MenuBarAgent's.
-    @ObservationIgnored private var launchReconciled = false
 
     private func frontmostChanged(to id: String?) {
         if lastFrontmostID == Self.systemSettingsID, id != Self.systemSettingsID { settingsLeftAt = .now }
         lastFrontmostID = id
     }
 
-    /// Whether an entry CapyBar switched off that reads on can be the user's doing. Only
-    /// System Settings flips these switches, and it is in front while the user does. While
-    /// CapyBar wasn't running anything goes: that is how the user brings icons back then.
-    /// Otherwise MenuBarAgent re-created the entry, allowed by default (seen on 27.3 after
-    /// a hidden app's helper showed up), and CapyBar switches it off again.
-    private var userCanSwitch: Bool {
-        guard launchReconciled else { return true }
+    /// A delayed write can arrive just after the user leaves System Settings.
+    private var settingsActive: Bool {
         if NSWorkspace.shared.frontmostApplication?.bundleIdentifier == Self.systemSettingsID { return true }
         guard let left = settingsLeftAt else { return false }
         return ContinuousClock.now - left < Self.settingsGrace
@@ -739,34 +725,27 @@ final class CubbyController {
         ListFileAccess.stopAccessing()
     }
 
-    /// Whether `iconsNotBack` has anything to look at: entries CapyBar just switched back
-    /// on whose apps run, with Accessibility to see them.
-    var canCheckIconsBack: Bool {
-        let keys = switches.releasedKeys
-        return isTrusted && !keys.isEmpty && runningProcesses(ofKeys: keys).values.contains { !$0.isEmpty }
+    /// Prepare one snapshot for the termination decision and the asynchronous check.
+    var iconsToCheck: [String: Set<pid_t>] {
+        isTrusted ? runningProcesses(ofKeys: switches.releasedKeys) : [:]
     }
 
-    /// After a restore at Quit or Uninstall: waits for MenuBarAgent, then returns the
-    /// running apps whose icons didn't come back (empty when all did, or nothing could be
-    /// checked). MenuBarAgent can stop applying the list while the file says "on"; only a
-    /// restart of it brings them back.
-    func iconsNotBack() async -> Set<String> {
-        guard canCheckIconsBack else { return [] }
-        let keys = switches.releasedKeys
-        let running = runningProcesses(ofKeys: keys)
+    /// Wait for MenuBarAgent after Quit or Uninstall. Only confirmed missing icons
+    /// warrant a warning. A silent agent leaves the record for the next launch.
+    func iconsNotBack(_ running: [String: Set<pid_t>]) async -> Set<String> {
+        guard !running.isEmpty else { return [] }
         try? await Task.sleep(for: MenuBarStall.checkDelay)
         let queue = scanQueue
         let verdict = await withCheckedContinuation { continuation in
             queue.async { continuation.resume(returning: Self.checkShown(running)) }
         }
         guard case .checked(let shown, let missing) = verdict else { return [] }
-        switches.confirmShown(missing.isEmpty ? keys : shown)
+        switches.confirmShown(shown)
         guard !missing.isEmpty else { return [] }
         logger.error(
             "switched-on icons didn’t come back \(LogEvent.menuBarNotShown.tag("n=\(missing.count)"), privacy: .public)"
         )
-        let ids = switches.itemBundleIDs(ofKeys: missing).intersection(runningBundleIDs)
-        return ids.isEmpty ? missing : ids
+        return missing
     }
 
     /// At Quit, from the alert's button: the user chose to restart the menu bar.
@@ -781,7 +760,7 @@ final class CubbyController {
     private func beginShutdown() {
         isShuttingDown = true
         switchKeeper.cancel()
-        cancelStallCheck()
+        stallChecks.cancel()
         shownChecks.cancel()
         listWatch.stop()
     }
@@ -876,6 +855,11 @@ final class CubbyController {
         guard !launched.isEmpty else { return }
         considerNewApps(launched)
         apply()
+        // A previously quiet app or helper may now have an icon we can verify.
+        let released = switches.releasedKeys
+        if !released.isEmpty, !switches.itemBundleIDs(ofKeys: released).isDisjoint(with: launched) {
+            shownChecks.schedule(released)
+        }
         // A hidden app MenuBarAgent hasn't listed yet: its entry comes once its item shows.
         if !launched.isDisjoint(with: unlisted) { switchKeeper.trigger(.appLaunched) }
     }
@@ -884,6 +868,7 @@ final class CubbyController {
     private func noticeAgentRestart() {
         guard agentWatch.observe(MenuBarAgentWatch.currentPID()) else { return }
         logger.info("MenuBarAgent restarted \(LogEvent.agentRestarted.tag(), privacy: .public)")
+        if menuBarProblem == .stalled { menuBarProblem = nil }
         switchKeeper.trigger(.agentRestarted)
     }
 
@@ -1058,10 +1043,11 @@ final class CubbyController {
         guard restoreSwitches() else {
             isShuttingDown = false
             apply()
+            if hasOutstandingLoans { return "Couldn’t put the menu bar switches back. Try uninstalling again." }
             return "Couldn’t turn your icons back on. Choose the menu bar list again, or switch them on "
                 + "in System Settings › Menu Bar, then uninstall."
         }
-        let notBack = await iconsNotBack()
+        let notBack = await iconsNotBack(iconsToCheck)
         guard notBack.isEmpty else {
             // Uninstall would drop the record of them: everything stays shown until the
             // user restarts the menu bar from the panel and uninstalls again.
@@ -1127,7 +1113,7 @@ final class CubbyController {
     /// switches to put back (also in a copy that can't hide).
     private var wantsReconcile: Bool {
         guard !isShuttingDown else { return false }
-        return (wantsHiding && !hidden.isEmpty) || !switches.ledger.isEmpty || !lentKeys.isEmpty
+        return (wantsHiding && !hidden.isEmpty) || !switches.ledger.isEmpty || !switches.lentKeys.isEmpty
     }
 
     /// An update from a version that hid icons another way: the list isn't open yet and
@@ -1143,7 +1129,7 @@ final class CubbyController {
     /// Brings the list in line with what CapyBar wants now, with at most one
     /// write (see `MenuBarSwitches.apply`). Level-triggered: it works from the current
     /// state (hidden, revealed, paused, trust), so calling it again is always safe.
-    func apply() {
+    private func apply(toggle: (id: String, hide: Bool)? = nil) {
         guard !isShuttingDown else { return }
         guard !otherCopyRunning else {
             // Read only, so the panel shows the real reason, not a setup step.
@@ -1151,20 +1137,19 @@ final class CubbyController {
             if canHide { hidingProblem = "Another copy of CapyBar is running, so this one doesn’t hide icons." }
             return
         }
-        // A copy that can't hide still switches back on what CapyBar switched off.
-        let wanted =
-            wantsHiding ? Allowlist.switchedOff(hidden: hidden, revealed: revealed, ownBundleID: ownID) : []
-        // A revealed app is switched on even when the user, not CapyBar, had turned it off;
-        // such a switch is lent and goes back off when the reveal ends, never recorded.
-        let outcome = switches.apply(
-            hide: wanted, intent: hidden, forceOn: pendingShow, lend: revealSession.map { [$0.target] } ?? [],
-            relock: lentKeys, userCanSwitch: userCanSwitch)
-        pendingShow = []
-        lentKeys = outcome.stillLent.union(outcome.lent)
+        var next = hidden
+        let outcome = switches.reconcile(
+            hidden: &next, hiding: wantsHiding, reveal: revealSession, toggle: toggle, settingsActive: settingsActive)
+        // A newly listed app or a fresh hide gets another chance after a missed icon.
+        let recovered = clearIconless(outcome.covered.union(next.subtracting(hidden)))
+        if hidden != next || recovered {
+            if isPanelOpen { shownRows.update(from: hidden, to: next) }
+            reportManualShow(hidden.intersection(outcome.letGo))
+            hidden = next
+            rebuildEntries()
+        }
         listStatus = switches.status
         if listStatus != .needsAccess { listChoiceFailed = false }
-        if !outcome.letGo.isEmpty { letGo(outcome.letGo) }
-        coverSharedSwitches(outcome)
         let newlyUnlisted = outcome.unlisted.subtracting(unlisted)
         unlisted = outcome.unlisted
         hidingProblem = describe(outcome)
@@ -1172,33 +1157,20 @@ final class CubbyController {
             let still = ids.intersection(unlistedRunning)
             menuBarProblem = still.isEmpty ? nil : .unlisted(still)
         }
+        if isNotShown { updateMissingIcons() }
         if listStatus != .ready {
             menuBarProblem = nil
         } else if !wantsHiding, !isNotShown {
             menuBarProblem = nil
         }
-        if !outcome.switchedOff.isEmpty { scheduleStallCheck(outcome.switchedOff) }
-        if !outcome.released.isEmpty { shownChecks.schedule(outcome.released) }
+        if !outcome.switchedOff.isEmpty { stallChecks.schedule(outcome.switchedOff) }
+        if !outcome.released.isEmpty { shownChecks.schedule(switches.releasedKeys) }
         updateListWatch()
         // A hidden app that runs but isn't listed (at launch, or just hidden) gets the same
         // rechecks as one that just started, so a long wait is reported too.
         if wantsHiding, !newlyUnlisted.isEmpty, !newlyUnlisted.isDisjoint(with: runningBundleIDs) {
             switchKeeper.trigger(.appLaunched)
         }
-    }
-
-    /// Everything a hidden app's switch turns off belongs in the cubby: an app hidden before
-    /// MenuBarAgent listed it, or a helper hidden by an older version, may turn out to share
-    /// its switch with other apps, whose icons would otherwise vanish out of reach.
-    private func coverSharedSwitches(_ outcome: MenuBarSwitches.Outcome) {
-        let extra = outcome.covered.subtracting(hidden).subtracting(outcome.letGo).filter {
-            $0 != ownID && !Allowlist.isAppleProcess($0) && Preferences.isValidBundleID($0)
-        }
-        guard !extra.isEmpty else { return }
-        hidden.formUnion(extra)
-        prefs.hidden = hidden
-        logger.info("hidden with a shared switch: \(extra.sorted(), privacy: .public)")
-        rebuildEntries()
     }
 
     /// Switches back on everything CapyBar turned off: Quit, Uninstall. Apps the user
@@ -1209,33 +1181,24 @@ final class CubbyController {
     @discardableResult
     private func restoreSwitches() -> Bool {
         guard !otherOwnerRunning else { return true }
-        let (complete, letGo) = switches.restoreAll(intent: hidden, relock: lentKeys, userCanSwitch: userCanSwitch)
-        lentKeys = []
-        if !letGo.isEmpty { self.letGo(letGo) }
+        let (complete, letGo) = switches.restoreAll(intent: hidden, settingsActive: settingsActive)
+        let shown = hidden.intersection(letGo)
+        if !shown.isEmpty {
+            hidden.subtract(shown)
+            reportManualShow(shown)
+            rebuildEntries()
+        }
         listStatus = switches.status
         return complete
     }
 
-    /// The user switched these apps back on in System Settings: that is their choice, so
-    /// CapyBar shows them too.
-    private func letGo(_ bundleIDs: Set<String>) {
-        let shown = hidden.intersection(bundleIDs)
+    var hasOutstandingLoans: Bool { !switches.lentKeys.isEmpty }
+
+    private func reportManualShow(_ shown: Set<String>) {
         guard !shown.isEmpty else { return }
-        hidden.subtract(shown)
-        prefs.hidden = hidden
         let names = ListFormatter.localizedString(byJoining: shown.map(Self.appName).sorted())
         let pronoun = shown.count == 1 ? "it" : "them"
         notes.post(.general("\(names) turned on in System Settings, so CapyBar shows \(pronoun) again."))
-        rebuildEntries()
-    }
-
-    /// One switch turns off every app its entry lists, so hiding or showing one app takes
-    /// those with it. Never CapyBar itself or Apple's own processes.
-    private func group(_ bundleID: String) -> Set<String> {
-        let sharing = switches.sharing(bundleID).filter {
-            $0 != ownID && !Allowlist.isAppleProcess($0) && Preferences.isValidBundleID($0)
-        }
-        return sharing.union([bundleID])
     }
 
     /// The list file is watched while CapyBar can read it. A moment without the file (an
@@ -1262,10 +1225,10 @@ final class CubbyController {
         guard isLast, wantsHiding, listStatus == .ready else { return }
         switch trigger {
         case .agentRestarted:
-            scheduleStallCheck(switches.switchedOffKeys)
+            stallChecks.schedule(switches.switchedOffKeys)
         case .appLaunched where !unlistedRunning.isEmpty:
             checksUnlisted = true
-            scheduleStallCheck([])
+            stallChecks.schedule([])
         default:
             break
         }
@@ -1285,23 +1248,8 @@ final class CubbyController {
 
     func setHidden(_ isHidden: Bool, for bundleID: String) {
         guard bundleID != ownID, Preferences.isValidBundleID(bundleID) else { return }
-        let apps = group(bundleID)
-        if isHidden {
-            hidden.formUnion(apps)
-            pendingShow.subtract(apps)
-        } else {
-            hidden.subtract(apps)
-            pendingShow.insert(bundleID)
-        }
-        prefs.hidden = hidden
-        // Hiding it again gives an app marked iconless another chance in the cubby.
-        if !iconless.isDisjoint(with: apps) {
-            iconless.subtract(apps)
-            prefs.iconless = iconless
-        }
         notes.appToggled(bundleID)
-        rebuildEntries()
-        apply()
+        apply(toggle: (bundleID, isHidden))
     }
 
     /// Records never-seen apps as known and, if the setting is on, schedules two one-shot
@@ -1349,7 +1297,7 @@ final class CubbyController {
         let toHide = owners.intersection(autoHideCandidates.keys).subtracting(hidden)
         for id in owners { autoHideCandidates[id] = nil }
         guard hideNewApps, !toHide.isEmpty else { return }
-        hidden.formUnion(toHide.flatMap(group))
+        hidden.formUnion(toHide.flatMap { switches.group($0) })
         prefs.hidden = hidden
         notes.postNewlyHidden(Dictionary(uniqueKeysWithValues: toHide.map { ($0, Self.appName($0)) }))
         rebuildEntries()
@@ -1406,32 +1354,27 @@ final class CubbyController {
                 unlistedPIDs[app.processIdentifier] = id
             }
         }
-        let proven = releasedBeforeStallCheck
-        releasedBeforeStallCheck = []
         guard !expectedGone.isEmpty || !unlistedPIDs.isEmpty else {
-            return stallChecked(.fine, generation: generation, reportsUnlisted: reportsUnlisted, proven: [])
+            return stallChecked(.fine, generation: generation, reportsUnlisted: reportsUnlisted)
         }
-        // Only a switch-off seen applied proves the switch-ons written before it.
-        let proves = expectedGone.isEmpty ? [] : proven
         scanQueue.async { [weak self, expectedGone, unlistedPIDs] in
             let verdict = MenuBarStall.evaluate(
                 expectedGone: expectedGone, unlistedRunning: unlistedPIDs, slots: MenuBarScanner.agentSlotPIDs())
             Task { @MainActor [weak self] in
-                self?.stallChecked(verdict, generation: generation, reportsUnlisted: reportsUnlisted, proven: proves)
+                self?.stallChecked(verdict, generation: generation, reportsUnlisted: reportsUnlisted)
             }
         }
     }
 
     private func stallChecked(
-        _ verdict: MenuBarStall.Verdict, generation: Int, reportsUnlisted: Bool, proven: Set<String>
+        _ verdict: MenuBarStall.Verdict, generation: Int, reportsUnlisted: Bool
     ) {
         // A newer switch-off scheduled another check, or hiding stopped meanwhile.
         guard stallChecks.isCurrent(generation), wantsHiding, listStatus == .ready else { return }
         switch verdict {
         case .fine:
-            // MenuBarAgent applied the switch-off, so also every switch-on written before it.
-            if !proven.isEmpty { switches.confirmShown(proven) }
-            if menuBarProblem == .stalled { menuBarProblem = nil }
+            // An absent icon may never have appeared during a failed reveal.
+            // This says nothing about a pending return or a previously detected stall.
             if reportsUnlisted, case .unlisted = menuBarProblem { menuBarProblem = nil }
         case .stalled:
             menuBarStalled()
@@ -1449,40 +1392,19 @@ final class CubbyController {
         return false
     }
 
-    /// Checks `keys` about 1.5 s after a switch-off; see `runStallCheck`.
-    private func scheduleStallCheck(_ keys: Set<String>) {
-        releasedBeforeStallCheck.formUnion(switches.releasedKeys)
-        stallChecks.schedule(keys)
-    }
-
-    private func cancelStallCheck() {
-        stallChecks.cancel()
-        releasedBeforeStallCheck = []
-    }
-
-    /// Per entry key, the running processes of the apps its switch turns on: what should
-    /// get a place in the menu bar once MenuBarAgent applies it.
     private func runningProcesses(ofKeys keys: Set<String>) -> [String: Set<pid_t>] {
-        let running = NSWorkspace.shared.runningApplications.filter { !$0.isTerminated }
+        guard !keys.isEmpty else { return [:] }
         var byID: [String: Set<pid_t>] = [:]
-        for app in running {
+        for app in NSWorkspace.shared.runningApplications where !app.isTerminated {
             guard let id = app.bundleIdentifier else { continue }
             byID[id, default: []].insert(app.processIdentifier)
         }
-        var result: [String: Set<pid_t>] = [:]
-        for key in keys {
-            let ids = switches.itemBundleIDs(ofKeys: [key])
-            result[key] = ids.reduce(into: Set<pid_t>()) { $0.formUnion(byID[$1] ?? []) }
-        }
-        return result
+        return switches.runningProcesses(ofKeys: keys, byID: byID)
     }
 
-    /// Off the main thread: keeps only processes that publish a status item, then asks
-    /// MenuBarAgent which have a place in the bar.
     nonisolated private static func checkShown(_ running: [String: Set<pid_t>]) -> MenuBarStall.ShownVerdict {
-        let expected = running.mapValues { $0.filter(MenuBarScanner.publishesItems(pid:)) }
-        guard expected.values.contains(where: { !$0.isEmpty }) else { return .unknown }
-        return MenuBarStall.evaluateShown(expected: expected, slots: MenuBarScanner.agentSlotPIDs())
+        MenuBarStall.evaluateShown(
+            expected: running, slots: MenuBarScanner.agentSlotPIDs(), publishes: MenuBarScanner.publishesItems(pid:))
     }
 
     /// About 1.5 s after switching entries back on: did their items come back? MenuBarAgent
@@ -1490,36 +1412,39 @@ final class CubbyController {
     /// "off" back), so until their items are seen drawn CapyBar keeps watching them.
     private func runShownCheck(_ keys: Set<String>, generation: Int) {
         guard isTrusted, listStatus == .ready, !isShuttingDown else { return }
-        let keys = keys.intersection(switches.releasedKeys)
-        guard !keys.isEmpty else { return }
-        let running = runningProcesses(ofKeys: keys)
+        let running = runningProcesses(ofKeys: keys.intersection(switches.releasedKeys))
+        guard !running.isEmpty else { return }
         scanQueue.async { [weak self, running] in
             let verdict = Self.checkShown(running)
             Task { @MainActor [weak self] in
-                self?.shownChecked(verdict, keys: keys, running: running, generation: generation)
+                self?.shownChecked(verdict, generation: generation)
             }
         }
     }
 
-    private func shownChecked(
-        _ verdict: MenuBarStall.ShownVerdict, keys: Set<String>, running: [String: Set<pid_t>], generation: Int
-    ) {
+    private func shownChecked(_ verdict: MenuBarStall.ShownVerdict, generation: Int) {
         guard shownChecks.isCurrent(generation), listStatus == .ready, !isShuttingDown,
-            case .checked(let shown, let missing) = verdict
+            case .checked(let shown, let absent) = verdict
         else { return }
-        guard missing.isEmpty else {
-            // Proven only what was seen: the rest stays watched.
-            switches.confirmShown(shown)
-            let ids = switches.itemBundleIDs(ofKeys: missing).intersection(runningBundleIDs)
-            menuBarProblem = .notShown(ids.isEmpty ? missing : ids)
-            logger.error(
-                "switched-on icons didn’t come back \(LogEvent.menuBarNotShown.tag("n=\(missing.count)"), privacy: .public)"
-            )
-            return
+        switches.confirmShown(shown)
+        updateMissingIcons(adding: absent)
+    }
+
+    /// Keep a warning until that entry comes back or stops being wanted on.
+    private func updateMissingIcons(adding missing: Set<String> = []) {
+        var pending = missing
+        if case .notShown(let earlier) = menuBarProblem { pending.formUnion(earlier) }
+        pending.formIntersection(switches.releasedKeys)
+        if !pending.isEmpty {
+            menuBarProblem = .notShown(pending)
+            if !missing.isEmpty {
+                logger.error(
+                    "switched-on icons didn’t come back \(LogEvent.menuBarNotShown.tag("n=\(pending.count)"), privacy: .public)"
+                )
+            }
+        } else if isNotShown {
+            menuBarProblem = nil
         }
-        // MenuBarAgent applied this write: also the keys of it with nothing to look at.
-        switches.confirmShown(keys)
-        if isNotShown { menuBarProblem = nil }
     }
 
     private func menuBarStalled() {
@@ -1568,11 +1493,17 @@ final class CubbyController {
         refreshLoginItem()
         // Also the way a grant is noticed if macOS posts nothing for it.
         trustMayHaveChanged()
-        // The user may have flipped a switch, or picked the list, since: one read, and a
-        // write only if something differs.
         apply()
+        scanItems()
+    }
+
+    /// The scan alone, also at launch: the first opening of the panel then already has
+    /// the icons, rather than swapping its cells for them as the scan comes in.
+    private func scanItems() {
         guard isTrusted, !isScanning else { return }
         isScanning = true
+        let generation = shownChecks.generation
+        let pending = iconsToCheck
         let own = ownID
         let apps = Self.statusCapableApps().compactMap { app -> (pid: pid_t, bundleID: String)? in
             guard let id = app.bundleIdentifier, id != own, !Allowlist.isAppleProcess(id) else { return nil }
@@ -1591,13 +1522,24 @@ final class CubbyController {
                 unscannedOwners = (folded ?? unscannedOwners).subtracting(swept)
                 isScanning = false
                 let owners = swept.union(unscannedOwners)
-                if !iconless.isDisjoint(with: owners) {
-                    iconless.subtract(owners)
-                    prefs.iconless = iconless
+                if !pending.isEmpty {
+                    // A scan can prove presence. Only the delayed check can report absence.
+                    let verdict = MenuBarStall.evaluateShown(
+                        expected: pending, slots: scan?.slotPIDs, publishes: { _ in false })
+                    shownChecked(verdict, generation: generation)
                 }
+                clearIconless(owners)
                 rebuildEntries()
             }
         }
+    }
+
+    @discardableResult
+    private func clearIconless(_ apps: Set<String>) -> Bool {
+        guard !iconless.isDisjoint(with: apps) else { return false }
+        iconless.subtract(apps)
+        prefs.iconless = iconless
+        return true
     }
 
     private func rebuildEntries() {
@@ -1607,13 +1549,16 @@ final class CubbyController {
         // Apps with status items (also those folded behind macOS's overflow arrow), plus
         // hidden running apps whose items we cannot see right now, plus hidden apps that
         // are not running: anything in the cubby can always be seen and taken out again.
+        // Rows the user just toggled stay put for this opening of the panel.
         var entries: [String: AppEntry] = [:]
         let folded = info.values.compactMap { app in
             app.bundleIdentifier.flatMap { unscannedOwners.contains($0) ? ($0, app.processIdentifier) : nil }
         }
         let owners = items.map { ($0.bundleID, $0.pid) } + folded
         let hiddenRunning = info.values.compactMap { app in
-            app.bundleIdentifier.flatMap { hidden.contains($0) ? ($0, app.processIdentifier) : nil }
+            app.bundleIdentifier.flatMap {
+                hidden.contains($0) || shownRows.contains($0) ? ($0, app.processIdentifier) : nil
+            }
         }
         for (bundleID, pid) in owners + hiddenRunning where entries[bundleID] == nil && bundleID != ownID {
             let app = info[pid]
@@ -1766,7 +1711,7 @@ final class CubbyController {
         revealQueue.async { [weak self] in
             let found = MenuBarScanner.waitForItems(pid: pid, bundleID: bundleID, timeout: timeout)
             // Read while still revealed: a hidden app has no place in the bar.
-            let hasSlot = found.isEmpty && MenuBarScanner.hasSlot(pid: pid)
+            let hasSlot = found.isEmpty ? MenuBarScanner.agentSlotPIDs()?.contains(pid) : nil
             Task { @MainActor [weak self] in
                 guard let self else { return }
                 guard let first = found.first, AppIdentity.isRunning(bundleID, pid: pid) else {
@@ -1785,14 +1730,15 @@ final class CubbyController {
     /// A revealed app showed no status item. A Dock app (a browser, an editor) often has
     /// none at all, so it leaves the cubby. A menu-bar-only app exists for its icon, so it
     /// stays: this was more likely a slow app. A folded icon stays too.
-    private func missedIcon(bundleID: String, pid: pid_t, hasSlot: Bool) {
+    private func missedIcon(bundleID: String, pid: pid_t, hasSlot: Bool?) {
         guard let app = NSRunningApplication(processIdentifier: pid), app.bundleIdentifier == bundleID else {
             endReveal()
             rebuildEntries()
             return
         }
-        let missing = Allowlist.missingIcon(isDockApp: app.activationPolicy == .regular, hasSlot: hasSlot)
         endReveal()
+        let missing = Allowlist.missingIcon(
+            isDockApp: app.activationPolicy == .regular, hasSlot: hasSlot, unlisted: unlisted.contains(bundleID))
         let name = Self.appName(bundleID)
         let text: String
         switch missing {
@@ -1884,9 +1830,6 @@ final class CubbyController {
         presser.pressInPlace(item) { [weak self] outcome in
             guard let self else { return }
             isBusy = false
-            logger.info(
-                "menu of \(item.bundleID, privacy: .public): in place, \(String(describing: outcome), privacy: .public)"
-            )
             switch outcome {
             case .opened:
                 logger.info("menu of \(item.bundleID, privacy: .public): opened in place")
@@ -1917,7 +1860,7 @@ final class CubbyController {
 
     /// Not while another reveal runs, and only with Accessibility.
     private func canReveal() -> Bool {
-        guard acceptsOpen else { return false }
+        guard acceptsOpen, !isShuttingDown else { return false }
         guard isTrusted else {
             notes.post(.general("CapyBar needs Accessibility permission."))
             return false
@@ -1929,7 +1872,7 @@ final class CubbyController {
     private func beginReveal(_ bundleID: String) {
         isBusy = true
         notes.clearReport()
-        revealSession = (bundleID, group(bundleID))
+        revealSession = (bundleID, switches.group(bundleID))
     }
 
     private func press(_ item: MenuBarItem, secondary: Bool, after previous: PressSnapshot? = nil) {
@@ -1964,7 +1907,11 @@ final class CubbyController {
                 guard let self else { return }
                 endReveal()
                 let name = Self.appName(item.bundleID)
-                if let slots, !slots.contains(pid) {
+                guard let slots else {
+                    reportFailure(.app(bundleID: item.bundleID, text: "Couldn’t find the menu bar icon of \(name)."))
+                    return
+                }
+                if !slots.contains(pid) {
                     menuBarStalled()
                     reportFailure(
                         .app(

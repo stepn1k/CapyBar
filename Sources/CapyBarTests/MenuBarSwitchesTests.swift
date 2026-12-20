@@ -72,7 +72,9 @@ func menuBarSwitchesTests() {
     withTestDefaults { _, prefs in
         let store = FakeAllowListStore(standardList())
         let switches = make(store, prefs)
-        check(switches.sharing("com.helper") == ["com.outer"], "a helper shares its switch with the outer app")
+        check(
+            switches.group("com.helper") == ["com.helper", "com.outer"], "a helper shares its switch with the outer app"
+        )
         check(
             switches.rows(of: ["com.helper", "com.outer"]) == ["com.helper": "com.outer", "com.outer": "com.outer"],
             "the helper's row is the outer app's")
@@ -81,6 +83,30 @@ func menuBarSwitchesTests() {
         check(switches.isAllowed("com.users") == false, "off")
         check(switches.isAllowed("com.nobody") == nil, "unlisted: nil")
         check(switches.isAllowed("com.apple.Terminal") == nil, "protected: nil")
+    }
+
+    section("MenuBarSwitches: confirm only the switches that have their own slot")
+    withTestDefaults { _, prefs in
+        let store = FakeAllowListStore(standardList())
+        let switches = make(store, prefs)
+        switches.apply(hide: ["com.one", "com.outer"], intent: ["com.one", "com.outer"])
+        switches.restoreAll()
+        let count = store.reads
+        let running = switches.runningProcesses(
+            ofKeys: switches.releasedKeys,
+            byID: [
+                "com.one": [1], "com.outer": [2], "com.helper": [3], "com.users": [4],
+            ])
+        check(
+            store.reads == count + 1 && running == ["com.one": [1], "com.outer": [2, 3]],
+            "one read for every key and its helpers")
+        let verdict = MenuBarStall.evaluateShown(expected: running, slots: [3], publishes: { _ in false })
+        if case .checked(let shown, _) = verdict { switches.confirmShown(shown) }
+        check(switches.releasedKeys == ["com.one"], "another app's return cannot confirm an unchecked app")
+        store.add("com.helper")
+        check(
+            switches.runningProcesses(ofKeys: ["com.outer"], byID: ["com.helper": [3]]).isEmpty,
+            "a helper that got its own entry no longer confirms its former owner")
     }
 
     section("MenuBarSwitches: failures keep the record true")
@@ -140,7 +166,7 @@ func menuBarSwitchesTests() {
         } else {
             check(false, "unsupported")
         }
-        check(switches.sharing("com.one").isEmpty && switches.isAllowed("com.one") == nil, "no answers from it")
+        check(switches.group("com.one") == ["com.one"] && switches.isAllowed("com.one") == nil, "no answers from it")
         check(switches.rows(of: ["com.one"]) == ["com.one": "com.one"], "without the list every app is its own row")
     }
 
@@ -165,7 +191,7 @@ func menuBarSwitchesTests() {
             raw.count == 16 && ((raw[13] as? [String: Any])?["isAllowed"] as? Int) == 1,
             "the odd entry is written back as read")
         check(switches.restoreAll().complete, "Quit: complete")
-        check(switches.sharing("com.helper").isEmpty, "no answers from a list CapyBar doesn't know")
+        check(switches.group("com.helper") == ["com.helper"], "no answers from a list CapyBar doesn't know")
     }
     withTestDefaults { _, prefs in
         // CapyBar's own record is the odd entry: it can't be switched back on, and says so.
@@ -189,6 +215,29 @@ func menuBarSwitchesTests() {
         check(restored.complete, "Quit switches both duplicates on")
         check(store.entries.filter { $0.bundleID == "com.one" }.allSatisfy(\.isAllowed), "none left off")
         check(holdsNothingOff(prefs), "the record holds nothing off")
+    }
+
+    withTestDefaults { _, prefs in
+        let store = FakeAllowListStore(standardList())
+        let switches = make(store, prefs)
+        prefs.switchLedger = SwitchLedger(["com.one": .released])
+        store.add("com.one", allowed: false)
+        check(
+            switches.restoreAll().complete
+                && store.entries.allSatisfy {
+                    $0.bundleID != "com.one" || $0.isAllowed
+                }, "conflicting duplicates are still present and must both come back on")
+    }
+
+    withTestDefaults { _, prefs in
+        let store = FakeAllowListStore(standardList())
+        let switches = make(store, prefs)
+        prefs.switchLedger = SwitchLedger(["com.one": .released])
+        store.set("com.one", allowed: false)
+        prefs.synchronize = { false }
+        check(!switches.restoreAll().complete, "a failed ledger flush cannot confirm a stale switch was restored")
+        prefs.synchronize = { true }
+        check(switches.restoreAll().complete && store.isAllowed("com.one") == true, "the release is retried")
     }
 
     section("MenuBarSwitches: an entry listed again")
@@ -233,7 +282,7 @@ func menuBarSwitchesTests() {
             hiddenAtFlush = prefs.hidden
             return true
         }
-        switches.apply(hide: ["com.one"], intent: prefs.hidden)
+        switches.apply(hide: ["com.one"], intent: prefs.hidden, settingsActive: true)
         check(hiddenAtFlush == ["com.two"], "a let-go leaves the hidden set in the same flush as the record")
     }
 
@@ -241,18 +290,18 @@ func menuBarSwitchesTests() {
     withTestDefaults { _, prefs in
         let store = FakeAllowListStore(standardList())
         let switches = make(store, prefs)
-        let lend = switches.apply(hide: [], intent: ["com.users"], lend: ["com.users"])
-        check(lend.lent == ["com.users"] && store.isAllowed("com.users") == true, "on, and reported as lent")
-        let end = switches.apply(hide: ["com.users"], intent: ["com.users"], relock: lend.lent)
-        check(store.isAllowed("com.users") == false && end.stillLent.isEmpty, "back off when the reveal ends")
+        switches.apply(hide: [], intent: ["com.users"], lend: ["com.users"])
+        check(switches.lentKeys == ["com.users"] && store.isAllowed("com.users") == true, "on, and reported as lent")
+        switches.apply(hide: ["com.users"], intent: ["com.users"])
+        check(store.isAllowed("com.users") == false && switches.lentKeys.isEmpty, "back off when the reveal ends")
         check(prefs.switchLedger.isEmpty, "never recorded")
         store.failWrites = true
-        let again = switches.apply(hide: [], intent: [], lend: ["com.users"])
-        check(again.lent.isEmpty, "a lend the read-back shows didn't land isn't reported")
+        switches.apply(hide: [], intent: [], lend: ["com.users"])
+        check(switches.lentKeys.isEmpty, "a lend the read-back shows didn't land isn't reported")
         store.failWrites = false
         store.readOverride = (after: store.reads + 2, read: .syncFailed)
-        let unsure = switches.apply(hide: [], intent: [], lend: ["com.users"])
-        check(unsure.lent == ["com.users"], "without a read-back it counts as lent, so it is switched back off")
+        switches.apply(hide: [], intent: [], lend: ["com.users"])
+        check(switches.lentKeys == ["com.users"], "without a read-back it counts as lent, so it is switched back off")
     }
 
     section("MenuBarSwitches: a switch flipped right before the write is kept")
@@ -349,13 +398,15 @@ func menuBarSwitchesTests() {
         let store = FakeAllowListStore(standardList())
         let switches = make(store, prefs)
         switches.apply(hide: ["com.one"], intent: ["com.one"])
+        store.set("com.two", allowed: false)
+        switches.apply(hide: ["com.one"], intent: ["com.one"], lend: ["com.two"])
         store.add("com.other", allowed: false)
         store.value = listData(store.raw + [bundleKey("com.odd"), ["isAllowed": 1]])
         let outcome = switches.apply(
-            hide: ["com.one"], intent: ["com.one"], forceOn: ["com.users"], lend: ["com.other"], relock: ["com.two"])
+            hide: ["com.one"], intent: ["com.one"], forceOn: ["com.users"], lend: ["com.other"])
         check(outcome.failed && outcome.switchedOn == ["com.one"], "only CapyBar's recorded entry comes back on")
         check(store.isAllowed("com.users") == false && store.isAllowed("com.other") == false, "no force or loan")
-        check(store.isAllowed("com.two") == true && outcome.stillLent == ["com.two"], "relock waits for a valid list")
+        check(store.isAllowed("com.two") == true && switches.lentKeys == ["com.two"], "relock waits for a valid list")
     }
     withTestDefaults { _, prefs in
         let store = FakeAllowListStore(standardList())
@@ -393,10 +444,10 @@ func menuBarSwitchesTests() {
         switches.apply(hide: ["com.one"], intent: ["com.one"])
         store.remove("com.one")
         store.add("com.one")  // re-created between two reads, allowed by default
-        let outcome = switches.apply(hide: ["com.one"], intent: ["com.one"], userCanSwitch: false)
+        let outcome = switches.apply(hide: ["com.one"], intent: ["com.one"])
         check(outcome.letGo.isEmpty && outcome.switchedOff == ["com.one"], "switched off again, not let go")
         check(prefs.switchLedger == SwitchLedger(["com.one": .off]), "and recorded as ours")
-        let restored = switches.restoreAll(intent: ["com.one"], userCanSwitch: false)
+        let restored = switches.restoreAll(intent: ["com.one"])
         check(restored.complete && restored.letGo.isEmpty, "Quit: restored, the app stays in the cubby")
     }
 
@@ -493,7 +544,6 @@ func menuBarSwitchesTests() {
         prefs.switchLedger = SwitchLedger(["com.outer": .off])
         let relaunched = make(store, Preferences(defaults: defaults))
         let outcome = relaunched.apply(hide: ["com.helper"], intent: ["com.helper"])
-        check(outcome.letGoKeys == ["com.outer"], "switched on in System Settings: let go")
         check(outcome.letGo == ["com.outer", "com.helper"], "the hidden helper and what shares it are shown")
         check(store.writes == 0 && store.isAllowed("com.outer") == true, "and it is not switched off again")
         check(prefs.switchLedger.isEmpty, "nor recorded")
@@ -528,7 +578,9 @@ func menuBarSwitchesTests() {
         let atQuit = make(store, Preferences(defaults: defaults))
         atQuit.apply(hide: ["com.one"], intent: ["com.one"])
         store.set("com.one", allowed: true)
-        check(atQuit.restoreAll(intent: ["com.one"]).letGo == ["com.one"], "and by the restore at quit")
+        check(
+            atQuit.restoreAll(intent: ["com.one"], settingsActive: true).letGo == ["com.one"],
+            "and by the restore at quit")
     }
 
     section("MenuBarSwitches: the list changes underneath")
@@ -563,7 +615,7 @@ func menuBarSwitchesTests() {
         let switches = make(store, prefs)
         switches.apply(hide: ["com.one"], intent: ["com.one"])
         store.set("com.one", allowed: true)
-        let outcome = switches.apply(hide: ["com.one"], intent: ["com.one"])
+        let outcome = switches.apply(hide: ["com.one"], intent: ["com.one"], settingsActive: true)
         check(outcome.letGo == ["com.one"] && store.writes == 1, "switched on while running: let go, not fought")
     }
     withTestDefaults { _, prefs in

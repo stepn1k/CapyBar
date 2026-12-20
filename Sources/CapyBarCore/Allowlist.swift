@@ -65,11 +65,12 @@ public enum Allowlist {
         case notFound
     }
 
-    /// Only `.none` takes the app out of the cubby (marks it iconless); a folded icon
-    /// is a matter of room, not a missing icon.
-    public static func missingIcon(isDockApp: Bool, hasSlot: Bool) -> MissingIcon {
+    /// Only an unlisted Dock app with a confirmed absence of a slot can be
+    /// considered iconless. A listed switch might simply not have taken effect.
+    public static func missingIcon(isDockApp: Bool, hasSlot: Bool?, unlisted: Bool) -> MissingIcon {
+        guard let hasSlot else { return .notFound }
         if hasSlot { return .folded }
-        return isDockApp ? .none : .notFound
+        return isDockApp && unlisted ? .none : .notFound
     }
 
     /// Apple's own processes (MenuBarAgent, the input menu and the like). Their menu bar
