@@ -4,7 +4,7 @@
 
 System Settings › Menu Bar › Allow in the Menu Bar has a switch for every app that has shown a menu bar item. Switching an app off removes its items and nothing else. CapyBar hides an app by switching it off there, and shows it again by switching it back on.
 
-Up to 0.10 CapyBar held a private MenuBarAgent "assessment mode" assertion instead. macOS 27.4 beta 1 refuses it to apps without a private Apple entitlement ([#21](https://github.com/stepn1k/CapyBar/issues/21)), so from 0.11 CapyBar uses the switches on every version of macOS 27. They hide only the apps you pick: Focus, Now Playing and the camera and microphone indicator stay, and the clock opens Notification Center as usual.
+Up to 0.10 CapyBar held a private MenuBarAgent "assessment mode" assertion instead. macOS 27.4 beta 1 refuses it to apps without a private Apple entitlement ([#21](https://github.com/stepn1k/CapyBar/issues/21)), so from 0.11 CapyBar uses the switches on every version of macOS 27. They hide only the apps you pick: Focus, Live Activities, Now Playing and the camera and microphone indicator stay, and the clock opens Notification Center as usual.
 
 ### The list
 

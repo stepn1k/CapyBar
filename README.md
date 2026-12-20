@@ -42,13 +42,20 @@ CapyBar removes the icons of the apps you choose from the menu bar. Click the ca
 
 ## Features
 
-- **Hide the icons you pick.** Switch an app on and its icon leaves the menu bar. Switch it off to bring the icon back.
-- **Open them from the panel.** Click the capybara, then an icon, and its menu opens right over the panel, without the icon coming back to the menu bar. Apps that show a window instead of a menu open at their own icon for a moment.
-- **Find an icon from the keyboard.** Set a shortcut, type a few letters, press <kbd>Return</kbd>.
+- **Hide the icons you pick.** Turn on Hide for an app and its icon leaves the menu bar. Turn it off to bring the icon back.
+- **macOS's own icons keep working.** Focus, Live Activities like the music that's playing, Control Center and the mic and camera indicator stay in the menu bar. The clock still opens Notification Center.
+- **Open hidden icons from the panel.** Click the capybara, then an icon, and its menu opens.
+- **Search from the keyboard.** Set a shortcut, type a few letters, press <kbd>Return</kbd>.
 - **See your VPN.** The capybara wears a small shield while a VPN is on.
-- **macOS's own icons stay.** Focus, Now Playing and the microphone and camera indicator stay in the menu bar, and the clock opens Notification Center.
 
 <table>
+  <tr>
+    <td width="55%" align="center"><br><img src="docs/system.png" width="100%" alt="The menu bar still shows the music that is playing. Under the capybara, the panel holds the hidden apps."><br><br></td>
+    <td width="45%" valign="middle">
+      <h3>macOS's own icons keep working</h3>
+      <p>Only the apps you pick are hidden. Focus, Live Activities, Control Center and the mic and camera indicator stay.</p>
+    </td>
+  </tr>
   <tr>
     <td width="55%" align="center"><br><img src="docs/keyboard.gif" width="100%" alt="The shortcut opens the panel with the search field ready. Typing “sl” shows the rest of “Slack” in grey, Tab fills it in, and Slack is the only icon left."><br><br></td>
     <td width="45%" valign="middle">
@@ -59,12 +66,12 @@ CapyBar removes the icons of the apps you choose from the menu bar. Click the ca
   <tr>
     <td width="55%" align="center"><br><img src="docs/vpn.png" width="100%" alt="The capybara wears a shield. The panel shows the connected VPN under the hidden icons."><br><br></td>
     <td width="45%" valign="middle">
-      <h3>VPN status</h3>
+      <h3>See your VPN</h3>
       <p>The capybara wears a shield while a VPN is on. The VPN stays in the panel, even with its own icon hidden.</p>
     </td>
   </tr>
   <tr>
-    <td width="55%" align="center"><br><img src="docs/keyboard-settings.gif" width="100%" alt="The arrow keys reach the gear and open the settings. Space hides Tot, Option-Up moves it up the list, Tab goes to the options and Space turns VPN status off and on."><br><br></td>
+    <td width="55%" align="center"><br><img src="docs/keyboard-settings.gif" width="100%" alt="In the settings, the arrow keys go down the list. Space shows Slack's icon and hides it again, Option-Up and Option-Down move it, Tab goes to the options and Space turns Hide new apps off and on."><br><br></td>
     <td width="45%" valign="middle">
       <h3>Set it up without the mouse</h3>
       <p>The arrow keys go down into the settings, <kbd>Space</kbd> switches a row, <kbd>Tab</kbd> jumps to the next part. <kbd>⌥</kbd><kbd>↑</kbd> <kbd>⌥</kbd><kbd>↓</kbd> reorder apps.</p>
@@ -76,7 +83,7 @@ CapyBar removes the icons of the apps you choose from the menu bar. Click the ca
 
 - **Light.** Native Swift with no third-party libraries. Uses no CPU while idle.
 - **macOS's own switches.** CapyBar hides an app by switching it off in System Settings › Menu Bar, so it works on macOS 27.4 too.
-- **Little access.** Accessibility, to see and click menu bar icons, and one file: macOS's menu bar list. No Screen Recording, no Input Monitoring.
+- **Minimal permissions.** Accessibility, to see and click menu bar icons, and access to one file, macOS's menu bar list. It never asks to record your screen or monitor your keyboard.
 - **Private.** No analytics, no accounts. Goes online only to check for updates, if you allow it.
 - **Safe to quit.** Quit CapyBar and every icon comes back. Hidden icons stay hidden after sleep, restarts and app updates.
 
@@ -116,7 +123,7 @@ Yes, for the main job: choosing which icons are shown. CapyBar is free, native a
 <details>
 <summary><b>Why does CapyBar ask me to choose a file?</b></summary>
 
-macOS keeps the Allow in the Menu Bar switches in a file it protects. Choosing it lets CapyBar change that one file and nothing else.
+It's macOS's menu bar list, the protected file that holds the Allow in the Menu Bar switches from System Settings › Menu Bar. CapyBar changes that one file and nothing else.
 </details>
 
 <details>
@@ -128,25 +135,25 @@ macOS lists an app only after its icon first appears, so a new app's icon shows 
 <details>
 <summary><b>What happens if CapyBar crashes?</b></summary>
 
-Hidden icons stay hidden until CapyBar opens again. To bring them all back, open CapyBar while holding Option, or switch the apps on in System Settings › Menu Bar.
+Hidden icons stay hidden. Open CapyBar again to reach them from the panel. To bring them all back, open CapyBar while holding Option, or switch the apps on in System Settings › Menu Bar.
 </details>
 
 <details>
 <summary><b>Can a macOS update break CapyBar?</b></summary>
 
-It can. CapyBar uses macOS's own Allow in the Menu Bar switches, but where macOS keeps them isn't documented. If that changes, CapyBar stops hiding and every icon stays visible until CapyBar is updated.
+It can. Apple doesn't document how macOS stores the Allow in the Menu Bar switches. If an update changes that, CapyBar stops hiding and brings back the icons it can. For the rest, the panel says what to switch on in System Settings › Menu Bar.
 </details>
 
 <details>
 <summary><b>Why are the macOS warnings so scary?</b></summary>
 
-From macOS 27.3, every app that controls other apps gets these warnings. They list everything the permission could allow, not what CapyBar does. CapyBar only finds menu bar icons and opens their menus. Apart from macOS's menu bar list, it doesn’t read your files, messages or what you type. [See everything CapyBar can access](SECURITY.md#what-capybar-can-access).
+From macOS 27.3, every app that controls other apps gets these warnings. They list everything the permission could allow, not what CapyBar does. CapyBar only finds menu bar icons and opens their menus. Apart from macOS's menu bar list, it doesn't read your files, messages or what you type. [See everything CapyBar can access](SECURITY.md#what-capybar-can-access).
 </details>
 
 <details>
 <summary><b>How do I uninstall it?</b></summary>
 
-Right-click the capybara and choose **Uninstall CapyBar**. It shows your icons again, removes its settings and permission, then moves itself to the Trash.
+Right-click the capybara and choose **Uninstall CapyBar**. It shows your icons again, removes its settings and permissions, then moves itself to the Trash.
 
 Installed with Homebrew:
 
@@ -154,7 +161,7 @@ Installed with Homebrew:
 brew uninstall --cask --zap capybar
 ```
 
-Deleted the app by hand? Switch any apps still off back on in System Settings › Menu Bar, and remove its settings too:
+Deleted the app by hand? In System Settings › Menu Bar, switch back on the apps CapyBar hid. Then remove CapyBar's settings:
 
 ```bash
 defaults delete app.capybar.CapyBar

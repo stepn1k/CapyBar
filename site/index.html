@@ -705,13 +705,13 @@ footer a:hover { color: var(--belly); }
   <section id="features">
     <div class="wrap">
       <h2>Your menu bar, back to a few icons</h2>
-      <p class="section-lede">Switch an app on and its icon leaves the menu bar. Everything you hid is still one click away.</p>
+      <p class="section-lede">Turn on Hide for an app and its icon leaves the menu bar. Everything you hid is still one click away.</p>
 
       <article class="feature">
         <div class="shot"><img src="media/demo.gif" width="900" height="684" loading="lazy" alt="Switching on apps in CapyBar's settings removes their icons from the menu bar. Clicking the capybara shows them in a panel."></div>
         <div>
           <h3>Hide the icons you pick</h3>
-          <p>Switch an app on in the list and its icon goes. Click the capybara, then an icon, and its menu opens right over the panel. Switch the app off to bring the icon back.</p>
+          <p>Turn on Hide for an app and its icon goes. Click the capybara, then an icon, and its menu opens. Turn Hide off to bring the icon back.</p>
         </div>
       </article>
 
@@ -732,7 +732,7 @@ footer a:hover { color: var(--belly); }
       </article>
 
       <ul class="also">
-        <li><b>macOS's own icons stay</b><span>Focus, Now Playing and the clock work as usual.</span></li>
+        <li><b>macOS's own icons keep working</b><span>Focus, Live Activities, Control Center and the mic and camera indicator stay.</span></li>
         <li><b>Set it up without the mouse</b><span>Arrow keys, <kbd>Space</kbd> to switch a row, <kbd>⌥</kbd><kbd>↑</kbd> to reorder.</span></li>
         <li><b>Stays put</b><span>Hidden icons stay hidden after sleep, restarts and app updates.</span></li>
       </ul>
@@ -750,8 +750,8 @@ footer a:hover { color: var(--belly); }
         </div>
         <div>
           <svg viewBox="0 0 24 24" aria-hidden="true"><circle cx="12" cy="12" r="9"/><circle cx="12" cy="7.5" r="1.4" fill="currentColor" stroke="none"/><path d="M8.5 10.5h7M12 10.5V18M9.5 18l2.5-3.5 2.5 3.5"/></svg>
-          <dt>Little access</dt>
-          <dd>Accessibility to see and click menu bar icons, and one file: macOS's menu bar list. No Screen Recording, no Input Monitoring.</dd>
+          <dt>Minimal permissions</dt>
+          <dd>Accessibility, to see and click menu bar icons, and access to one file, macOS's menu bar list. It never asks to record your screen or monitor your keyboard.</dd>
         </div>
         <div>
           <svg viewBox="0 0 24 24" aria-hidden="true"><rect x="5" y="10.5" width="14" height="10" rx="2.5"/><path d="M8.5 10.5V7.5a3.5 3.5 0 0 1 7 0v3"/></svg>
@@ -761,7 +761,7 @@ footer a:hover { color: var(--belly); }
         <div>
           <svg viewBox="0 0 24 24" aria-hidden="true"><path d="M4 12a8 8 0 1 0 2.3-5.6"/><path d="M4 4.5V9h4.5"/></svg>
           <dt>Safe to quit</dt>
-          <dd>Quit CapyBar and every icon comes back. If macOS changes underneath it, it stops hiding instead of breaking your menu bar.</dd>
+          <dd>Quit CapyBar and every icon comes back. After a crash, open it holding Option to bring them all back.</dd>
         </div>
       </dl>
     </div>
@@ -782,8 +782,8 @@ footer a:hover { color: var(--belly); }
       <h2>Install in a minute</h2>
       <ol class="steps">
         <li><b>Download and open it</b><span><a href="https://github.com/stepn1k/CapyBar/releases/latest/download/CapyBar.zip">CapyBar.zip</a> moves itself into Applications. It needs macOS&nbsp;27.</span></li>
-        <li><b>Grant access</b><span>CapyBar shows you the steps.</span></li>
-        <li><b>Pick the apps to hide</b><span>Switch them on in the list. Their icons leave the menu bar right away.</span></li>
+        <li><b>Grant access</b><span>Grant Accessibility and choose macOS's menu bar list. CapyBar shows you the steps.</span></li>
+        <li><b>Pick the apps to hide</b><span>Turn on Hide for them, and their icons leave the menu bar.</span></li>
       </ol>
       <div class="install-brew">
         <p>Or with <a href="https://brew.sh">Homebrew</a>. <code>brew upgrade --cask capybar</code> keeps it up to date.</p>
@@ -806,7 +806,7 @@ brew install --cask stepn1k/capybar/capybar</code></pre><button class="copy" typ
       </details>
       <details>
         <summary>Why does CapyBar ask me to choose a file?</summary>
-        <p>macOS keeps the Allow in the Menu Bar switches in a file it protects. Choosing it lets CapyBar change that one file and nothing else.</p>
+        <p>It's macOS's menu bar list, the protected file that holds the Allow in the Menu Bar switches from System Settings › Menu Bar. CapyBar changes that one file and nothing else.</p>
       </details>
       <details>
         <summary>Why does an icon I hid still show?</summary>
@@ -814,15 +814,15 @@ brew install --cask stepn1k/capybar/capybar</code></pre><button class="copy" typ
       </details>
       <details>
         <summary>What happens if CapyBar crashes?</summary>
-        <p>Hidden icons stay hidden until CapyBar opens again. To bring them all back, open CapyBar while holding Option, or switch the apps on in System Settings › Menu Bar.</p>
+        <p>Hidden icons stay hidden. Open CapyBar again to reach them from the panel. To bring them all back, open CapyBar while holding Option, or switch the apps on in System Settings › Menu Bar.</p>
       </details>
       <details>
         <summary>Can a macOS update break CapyBar?</summary>
-        <p>It can. CapyBar uses macOS's own Allow in the Menu Bar switches, but where macOS keeps them isn't documented. If that changes, CapyBar stops hiding and every icon stays visible until CapyBar is updated.</p>
+        <p>It can. Apple doesn't document how macOS stores the Allow in the Menu Bar switches. If an update changes that, CapyBar stops hiding and brings back the icons it can. For the rest, the panel says what to switch on in System Settings › Menu Bar.</p>
       </details>
       <details>
         <summary>Why are the macOS warnings so scary?</summary>
-        <p>From macOS 27.3, every app that controls other apps gets these warnings. They list everything the permission could allow, not what CapyBar does. CapyBar only finds menu bar icons and opens their menus. Apart from macOS's menu bar list, it doesn’t read your files, messages or what you type. <a href="https://github.com/stepn1k/CapyBar/blob/main/SECURITY.md#what-capybar-can-access">See everything CapyBar can access</a>.</p>
+        <p>From macOS 27.3, every app that controls other apps gets these warnings. They list everything the permission could allow, not what CapyBar does. CapyBar only finds menu bar icons and opens their menus. Apart from macOS's menu bar list, it doesn't read your files, messages or what you type. <a href="https://github.com/stepn1k/CapyBar/blob/main/SECURITY.md#what-capybar-can-access">See everything CapyBar can access</a>.</p>
       </details>
       <details>
         <summary>Is it really free?</summary>
@@ -830,10 +830,10 @@ brew install --cask stepn1k/capybar/capybar</code></pre><button class="copy" typ
       </details>
       <details>
         <summary>How do I uninstall it?</summary>
-        <p>Right-click the capybara and choose <b>Uninstall CapyBar</b>. It shows your icons again, removes its settings and permission, then moves itself to the Trash.</p>
+        <p>Right-click the capybara and choose <b>Uninstall CapyBar</b>. It shows your icons again, removes its settings and permissions, then moves itself to the Trash.</p>
         <p>Installed with Homebrew:</p>
         <pre><code>brew uninstall --cask --zap capybar</code></pre>
-        <p>Deleted the app by hand? Switch any apps still off back on in System Settings › Menu Bar, and remove its settings too:</p>
+        <p>Deleted the app by hand? In System Settings › Menu Bar, switch back on the apps CapyBar hid. Then remove CapyBar's settings:</p>
         <pre><code>defaults delete app.capybar.CapyBar</code></pre>
       </details>
     </div></div>
