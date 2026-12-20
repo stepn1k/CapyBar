@@ -3,9 +3,6 @@ import AppKit
 /// Menu bars and the windows that hang from them, in global top-left coordinates (the
 /// window server's, which `CGWindowListCopyWindowInfo` reports).
 public enum MenuBarGeometry {
-    /// How far into a menu bar the top of what an item opens may reach: a popover's arrow
-    /// reaches 4 points into a 30-point bar on macOS 27.
-    public static let overlap: CGFloat = 4
     /// How far below a menu bar the top of what an item opens may start.
     public static let gap: CGFloat = 24
     /// Least opacity, and least width and height in points, of a window that shows anything.
@@ -42,11 +39,13 @@ public enum MenuBarGeometry {
         }
     }
 
-    /// Whether `window`'s top edge hangs from one of `menuBars`: at most `overlap` into it or
-    /// up to `gap` below it.
+    /// Whether `window`'s top edge hangs from one of `menuBars`: in its lower half or up to
+    /// `gap` below it. A popover hangs from its item, not from the bar's edge: its arrow
+    /// reaches 4 points into a 30-point bar, and 5 or 6 into the 33-point bar of a Mac with
+    /// a notch, whose items end above the bar's edge.
     public static func hangsFromMenuBar(_ window: CGRect, menuBars: [CGRect]) -> Bool {
         menuBars.contains { bar in
-            window.minY >= bar.maxY - overlap && window.minY <= bar.maxY + gap
+            window.minY >= bar.midY && window.minY <= bar.maxY + gap
                 && window.maxX > bar.minX && window.minX < bar.maxX
         }
     }

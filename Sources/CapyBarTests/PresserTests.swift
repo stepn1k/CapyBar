@@ -377,9 +377,19 @@ func presserTests() {
         check(
             MenuBarGeometry.isShownWindow(CGRect(x: 800, y: 26, width: 300, height: 400), alpha: 1, menuBars: bars),
             "a popover whose arrow reaches 4 pt into a 30 pt bar")
+        let notched = [CGRect(x: 0, y: 0, width: 1512, height: 33)]
         check(
-            !MenuBarGeometry.isShownWindow(CGRect(x: 800, y: 25, width: 300, height: 400), alpha: 1, menuBars: bars),
-            "5 pt into the bar is too far")
+            MenuBarGeometry.isShownWindow(CGRect(x: 938, y: 27, width: 270, height: 99), alpha: 1, menuBars: notched),
+            "a popover whose arrow reaches 6 pt into the 33 pt bar of a Mac with a notch")
+        check(
+            MenuBarGeometry.isShownWindow(CGRect(x: 940, y: 28, width: 266, height: 96), alpha: 1, menuBars: notched),
+            "the same popover once it settles")
+        check(
+            !MenuBarGeometry.isShownWindow(CGRect(x: 800, y: 14, width: 300, height: 400), alpha: 1, menuBars: bars),
+            "a window starting in the bar's upper half is not something an item opened")
+        check(
+            !MenuBarGeometry.isShownWindow(CGRect(x: 800, y: 16, width: 300, height: 400), alpha: 1, menuBars: notched),
+            "nor in the upper half of a taller bar")
         check(
             !MenuBarGeometry.isShownWindow(CGRect(x: 0, y: 0, width: 1512, height: 982), alpha: 1, menuBars: bars),
             "an overlay covering the bar is not a menu")
