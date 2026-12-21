@@ -66,6 +66,24 @@ public enum MenuBarGeometry {
         } ?? window
     }
 
+    /// Level of pop-up menus and popovers (`NSPopUpMenuWindowLevel`).
+    public static let popUpMenuLevel = 101
+
+    /// Whether a window that came on screen right after a press on an app's hidden item is
+    /// that app's answer, though it hangs from no menu bar: visible, above normal windows
+    /// and below the cursor, not inside a menu bar (an item of its own), and either covering
+    /// a menu bar or at the pop-up menu level. Measured on macOS 27.3: Claude's Quick Entry
+    /// is a transparent window at level 1000 covering the whole display. Floating panels
+    /// (level 3) don't count: the app's own utility panels come back whenever it is
+    /// activated again, as when the panel closes.
+    public static func isPressResponse(
+        _ frame: CGRect, layer: Int, alpha: Double, menuBars: [CGRect], cursorLevel: Int
+    ) -> Bool {
+        guard isVisible(frame, alpha: alpha), layer > 0, layer < cursorLevel else { return false }
+        guard !menuBars.contains(where: { $0.contains(frame) }) else { return false }
+        return layer >= popUpMenuLevel || coversMenuBar(frame, menuBars: menuBars)
+    }
+
     /// Whether a window shows something an item opened: visible, hanging from a menu bar and
     /// not covering one.
     public static func isShownWindow(_ frame: CGRect, alpha: Double, menuBars: [CGRect]) -> Bool {

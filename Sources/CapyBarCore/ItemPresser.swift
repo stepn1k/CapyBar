@@ -11,6 +11,13 @@ public enum PressOutcome: Sendable, Equatable {
     case finished(PressMethod)
     /// The item's app is gone or the item never showed up after being revealed.
     case notDrawn
+    /// The revealed icon settled in the menu bar, but a window lies over its centre (the
+    /// app's own, or another one): it was not pressed.
+    case covered
+    /// The app answered the press made before the reveal after all (a late window, or it
+    /// came to the front): nothing was pressed again, and nothing was learned about how
+    /// its icon takes a press.
+    case responded
     /// Nothing opened, and a click was not safe or did not help.
     case noResponse
 }
@@ -39,6 +46,9 @@ public enum InPlaceOutcome: Sendable, Equatable {
 package enum ShownAfterPress: Equatable, Sendable {
     /// New windows of the app that hang from a menu bar.
     case windows(Set<CGWindowID>)
+    /// A new window of the app away from the menu bars (`MenuBarGeometry.isPressResponse`),
+    /// such as a launcher covering the screen: the app answered. Not tracked until closed.
+    case responded
     /// The app came to the front (it opened a window of its own).
     case activated
     case nothing
@@ -60,12 +70,21 @@ package struct DrawnItem {
     }
 }
 
+/// How waiting for a revealed item to be drawn ended.
+package enum DrawResult {
+    case drawn(DrawnItem)
+    /// Settled in the menu bar, but the element under its centre lies in a window.
+    case covered
+    /// Never found where it could be pressed: not drawn, folded, or gone.
+    case missing
+}
+
 /// The system operations a press needs. `SystemPressEnvironment` does the real work;
 /// tests script the answers to exercise every branch of `ItemPresser.run`.
 package protocol PressEnvironment: AnyObject {
     /// The pid still belongs to the app the item was scanned from.
     func isSameApp(_ item: MenuBarItem) -> Bool
-    func waitUntilDrawn(_ item: MenuBarItem) -> DrawnItem?
+    func waitUntilDrawn(_ item: MenuBarItem) -> DrawResult
     func axPress(_ drawn: DrawnItem) -> (success: Bool, elapsed: TimeInterval)
     func windowSnapshot(_ pid: pid_t) -> Set<CGWindowID>
     /// New menu/popover windows of `pid`, waiting up to `timeout` for one to appear.
@@ -82,7 +101,8 @@ package protocol PressEnvironment: AnyObject {
     func pressInPlace(_ item: MenuBarItem) -> (success: Bool, elapsed: TimeInterval)
     func isFrontmost(_ pid: pid_t) -> Bool
     /// Waits up to `timeout` for new windows of `pid` that hang from a menu bar
-    /// (`MenuBarGeometry.isShownWindow`), or for the app to come to the front.
+    /// (`MenuBarGeometry.isShownWindow`) or answer the press elsewhere
+    /// (`MenuBarGeometry.isPressResponse`), or for the app to come to the front.
     func shownAfterPress(
         _ pid: pid_t, excluding: Set<CGWindowID>, wasFrontmost: Bool, timeout: TimeInterval
     ) -> ShownAfterPress
@@ -107,6 +127,66 @@ package struct FrameSettle {
     package mutating func missed() {
         last = nil
         equalRepeats = 0
+    }
+}
+
+/// What the hit test at a revealed item's centre found.
+package enum ItemHit: Equatable, Sendable {
+    case item
+    /// An element of a window that is not MenuBarAgent's lies over the item.
+    case window
+    /// Anything else: the front app's menu bar at a not yet drawn item's spot, a neighbour
+    /// MenuBarAgent draws there, or nothing.
+    case other
+
+    /// `isInWindow` is asked only when it decides the answer.
+    package init(isItem: Bool, isAgent: Bool, isInWindow: () -> Bool) {
+        if isItem {
+            self = .item
+        } else if !isAgent, isInWindow() {
+            self = .window
+        } else {
+            self = .other
+        }
+    }
+}
+
+/// One look at a revealing item.
+package enum DrawRead: Equatable, Sendable {
+    /// Found in the menu bar, listed by MenuBarAgent, and the hit test finds the item.
+    case item(CGRect)
+    /// Found and listed, but a window lies over its centre.
+    case covered(CGRect)
+    case missing
+}
+
+/// Follows the looks at a revealing item: it is drawn once the same frame comes three
+/// times in a row (`FrameSettle`), and covered while the same frame is covered three times
+/// in a row. Any other look starts both counts over.
+package struct DrawWatch {
+    private var drawn = FrameSettle()
+    private var covering = FrameSettle()
+    package private(set) var isCovered = false
+
+    package init() {}
+
+    /// Returns true once the item has settled where it is drawn.
+    package mutating func read(_ read: DrawRead) -> Bool {
+        switch read {
+        case .item(let frame):
+            covering.missed()
+            isCovered = false
+            return drawn.read(frame)
+        case .covered(let frame):
+            drawn.missed()
+            isCovered = covering.read(frame)
+            return false
+        case .missing:
+            drawn.missed()
+            covering.missed()
+            isCovered = false
+            return false
+        }
     }
 }
 
@@ -200,7 +280,8 @@ public final class ItemPresser: Sendable {
         case .windows(let windows):
             env.waitUntilClosed(windows, pid: item.pid)
             return .opened
-        case .activated:
+        case .responded, .activated:
+            // Nothing to track: a launcher or an app window stays as long as the app wants.
             return .opened
         case .nothing:
             if blocked { return success ? .opened : .noResponse }
@@ -213,7 +294,7 @@ public final class ItemPresser: Sendable {
         after previous: PressSnapshot? = nil, env: any PressEnvironment
     ) -> PressOutcome {
         guard env.isSameApp(item) else { return .notDrawn }
-        let drawn = env.waitUntilDrawn(item)
+        let drawing = env.waitUntilDrawn(item)
         // The first press may have opened a window while MenuBarAgent drew the icon.
         // Look even when drawing timed out. A second press could close that window.
         if let previous {
@@ -223,11 +304,16 @@ public final class ItemPresser: Sendable {
             case .windows(let windows):
                 env.waitUntilClosed(windows, pid: item.pid)
                 return .finished(.accessibility)
-            case .activated: return .finished(.accessibility)
+            case .responded, .activated: return .responded
             case .nothing: break
             }
         }
-        guard let drawn else { return .notDrawn }
+        let drawn: DrawnItem
+        switch drawing {
+        case .drawn(let item): drawn = item
+        case .covered: return .covered
+        case .missing: return .notDrawn
+        }
         // A right click has no Accessibility form that reaches a status item, so it is a
         // real click. An app that ignores it still opens its menu the usual way after.
         var attempts: [Attempt] = preferred == .click ? [.click, .accessibility] : [.accessibility, .click]
@@ -305,24 +391,34 @@ public final class ItemPresser: Sendable {
     /// until the first yes: listing walks all of MenuBarAgent's elements (about 15 ms, up
     /// to `MenuBarScanner.slotBudget` while it lays the bar out), and a listed app
     /// stays listed for the rest of the wait.
-    static func waitUntilDrawn(_ item: MenuBarItem) -> DrawnItem? {
+    ///
+    /// If the item settles in the bar but a window keeps lying over its centre, the wait
+    /// ends as `.covered`, so the user learns that, not that the bar has no room.
+    static func waitUntilDrawn(_ item: MenuBarItem) -> DrawResult {
         let deadline = Date().addingTimeInterval(drawTimeout)
-        var settle = FrameSettle()
+        var watch = DrawWatch()
         var isListed = false
         while Date() < deadline {
-            var drawn: DrawnItem?
+            var read = DrawRead.missing
+            var found: AXUIElement?
             if let element = resolve(item), let frame = MenuBarScanner.frame(of: element), isInMenuBar(frame) {
                 if !isListed { isListed = MenuBarScanner.hasSlot(pid: item.pid) }
-                if isListed, isHitItself(element, frame: frame) { drawn = DrawnItem(frame: frame, element: element) }
+                if isListed {
+                    switch hitTest(element, frame: frame) {
+                    case .item:
+                        read = .item(frame)
+                        found = element
+                    case .window: read = .covered(frame)
+                    case .other: break
+                    }
+                }
             }
-            if let drawn {
-                if settle.read(drawn.frame) { return drawn }
-            } else {
-                settle.missed()
+            if watch.read(read), case .item(let frame) = read {
+                return .drawn(DrawnItem(frame: frame, element: found))
             }
             Thread.sleep(forTimeInterval: drawPollInterval)
         }
-        return nil
+        return watch.isCovered ? .covered : .missing
     }
 
     /// Levels from the hit element up to the item.
@@ -331,30 +427,40 @@ public final class ItemPresser: Sendable {
     /// two groups wrap each item (see `MenuBarScanner.slotDepth`).
     static let agentWrapDepth = 2
 
-    /// The element the system finds at the centre of `frame` is the item. Every element
-    /// read here gets the scanner's short timeout; only the hit test itself runs under the
-    /// global one, as a timeout set on the system-wide element would change it for every
-    /// Accessibility call CapyBar makes.
-    static func isHitItself(_ element: AXUIElement, frame: CGRect) -> Bool {
+    /// What the system finds at the centre of `frame`: the item, an element inside a window
+    /// (not MenuBarAgent's) lying over it, or anything else. Every element read here gets
+    /// the scanner's short timeout; only the hit test itself runs under the global one, as a
+    /// timeout set on the system-wide element would change it for every Accessibility call
+    /// CapyBar makes.
+    ///
+    /// Measured on macOS 27.3: Claude's Quick Entry, a transparent window covering the
+    /// display, answers with an `AXGroup` that has an `AXWindow`; the front app's own menu
+    /// bar, which answers at a hidden item's old spot, has none, so a not yet drawn item is
+    /// not taken for a covered one.
+    static func hitTest(_ element: AXUIElement, frame: CGRect) -> ItemHit {
         var hit: AXUIElement?
         guard
             AXUIElementCopyElementAtPosition(
                 AXUIElementCreateSystemWide(), Float(frame.midX), Float(frame.midY), &hit) == .success,
             let hit
-        else { return false }
+        else { return .other }
         let agentPID = MenuBarAgentWatch.currentPID()
         func bounded(_ element: AXUIElement) -> AXUIElement {
             AXUIElementSetMessagingTimeout(element, MenuBarScanner.messagingTimeout)
             return element
         }
-        return isItem(
-            hit: bounded(hit), item: element,
-            isAgent: { element in
-                var pid: pid_t = 0
-                return agentPID != nil && AXUIElementGetPid(element, &pid) == .success && pid == agentPID
-            },
+        func isAgent(_ element: AXUIElement) -> Bool {
+            var pid: pid_t = 0
+            return agentPID != nil && AXUIElementGetPid(element, &pid) == .success && pid == agentPID
+        }
+        let hitElement = bounded(hit)
+        let isTheItem = isItem(
+            hit: hitElement, item: element, isAgent: isAgent,
             parent: { MenuBarScanner.elementAttribute($0, kAXParentAttribute).map(bounded) },
             children: { MenuBarScanner.elementsAttribute($0, kAXChildrenAttribute).map(bounded) })
+        return ItemHit(
+            isItem: isTheItem, isAgent: isAgent(hitElement),
+            isInWindow: { MenuBarScanner.elementAttribute(hitElement, kAXWindowAttribute) != nil })
     }
 
     /// The hit element shows the item: it is the item or lies inside it, or it is one of
@@ -442,7 +548,7 @@ public final class ItemPresser: Sendable {
     static func safeClickPoint(_ item: MenuBarItem) -> CGPoint? {
         guard isSameApp(item), let element = resolve(item),
             let frame = MenuBarScanner.frame(of: element), isInMenuBar(frame),
-            isHitItself(element, frame: frame)
+            hitTest(element, frame: frame) == .item
         else { return nil }
         return CGPoint(x: frame.midX, y: frame.midY)
     }
@@ -457,6 +563,9 @@ public final class ItemPresser: Sendable {
         var alpha: Double = 1
         var isOnScreen = true
     }
+
+    /// Windows at the cursor's level or above are the system's, never an app's answer.
+    static let cursorLevel = Int(CGWindowLevelForKey(.cursorWindow))
 
     static func windowIDs(of pid: pid_t) -> Set<CGWindowID> {
         Set(windows(of: pid).map(\.id))
@@ -495,7 +604,9 @@ public final class ItemPresser: Sendable {
     }
 
     /// New windows of `pid` that show what a press on its hidden item opened, or the app
-    /// coming to the front. Polls only while waiting for this one press.
+    /// coming to the front. A menu or popover hanging from a menu bar wins over a window
+    /// that answers elsewhere (`MenuBarGeometry.isPressResponse`): only the first is
+    /// tracked until it closes. Polls only while waiting for this one press.
     static func waitForShownWindows(
         of pid: pid_t, excluding before: Set<CGWindowID>, menuBars: [CGRect], wasFrontmost: Bool,
         timeout: TimeInterval
@@ -510,6 +621,13 @@ public final class ItemPresser: Sendable {
                 return MenuBarGeometry.isShownWindow(frame, alpha: window.alpha, menuBars: menuBars)
             }
             if !shown.isEmpty { return .windows(Set(shown.map(\.id))) }
+            let answered = windows.contains { window in
+                window.isOnScreen && !before.contains(window.id)
+                    && MenuBarGeometry.isPressResponse(
+                        window.bounds, layer: window.layer, alpha: window.alpha, menuBars: menuBars,
+                        cursorLevel: cursorLevel)
+            }
+            if answered { return .responded }
             if !wasFrontmost, isFrontmost(pid) { return .activated }
             if Date() >= deadline { return .nothing }
             Thread.sleep(forTimeInterval: drawPollInterval)
@@ -601,7 +719,7 @@ final class SystemPressEnvironment: PressEnvironment {
 
     func isSameApp(_ item: MenuBarItem) -> Bool { ItemPresser.isSameApp(item) }
 
-    func waitUntilDrawn(_ item: MenuBarItem) -> DrawnItem? { ItemPresser.waitUntilDrawn(item) }
+    func waitUntilDrawn(_ item: MenuBarItem) -> DrawResult { ItemPresser.waitUntilDrawn(item) }
 
     func axPress(_ drawn: DrawnItem) -> (success: Bool, elapsed: TimeInterval) {
         guard let element = drawn.element else { return (false, 0) }

@@ -1892,6 +1892,15 @@ final class CubbyController {
                 if !secondary { prefs.setPreferredMethod(method, for: item.bundleID) }
             case .notDrawn:
                 rebuildEntries()
+            case .responded:
+                // The press before the reveal opened it: nothing to learn about the icon.
+                break
+            case .covered:
+                reportFailure(
+                    .app(
+                        bundleID: item.bundleID,
+                        text: "Couldn’t reach the menu bar icon of \(Self.appName(item.bundleID)): a window covers it."
+                    ))
             case .noResponse:
                 reportFailure(.app(bundleID: item.bundleID, text: "\(Self.appName(item.bundleID)) isn’t responding."))
             }
