@@ -1706,7 +1706,7 @@ final class CubbyController {
             Task { @MainActor [weak self] in
                 guard let self else { return }
                 guard let first = found.first, AppIdentity.isRunning(bundleID, pid: pid) else {
-                    missedIcon(bundleID: bundleID, pid: pid, hasSlot: hasSlot)
+                    missedIcon(bundleID: bundleID, pid: pid, hasSlot: hasSlot, secondary: secondary)
                     return
                 }
                 // Now that the icons exist, the cubby lists them one by one.
@@ -1720,20 +1720,24 @@ final class CubbyController {
 
     /// A lent app showed no status item. A Dock app (a browser, an editor) often has
     /// none at all, so it leaves the cubby. A menu-bar-only app exists for its icon, so it
-    /// stays: this was more likely a slow app. A folded icon stays too.
-    private func missedIcon(bundleID: String, pid: pid_t, hasSlot: Bool?) {
+    /// stays: this was more likely a slow app. A folded icon stays too, and is opened from
+    /// behind the overflow arrow while still lent.
+    private func missedIcon(bundleID: String, pid: pid_t, hasSlot: Bool?, secondary: Bool) {
         guard let app = NSRunningApplication(processIdentifier: pid), app.bundleIdentifier == bundleID else {
             endLoan()
             rebuildEntries()
             return
         }
-        endLoan()
         let missing = Allowlist.missingIcon(
             isDockApp: app.activationPolicy == .regular, hasSlot: hasSlot, unlisted: unlisted.contains(bundleID))
+        if missing == .folded {
+            return openFolded(FoldedTarget(bundleID: bundleID, pid: pid, item: nil), secondary: secondary)
+        }
+        endLoan()
         let name = Self.appName(bundleID)
         switch missing {
         case .folded:
-            reportFailure(.noRoom(bundleID: bundleID, name: name))
+            break
         case .none:
             iconless.insert(bundleID)
             prefs.iconless = iconless
@@ -1885,11 +1889,7 @@ final class CubbyController {
                 // The press before the loan opened it: nothing to learn about the icon.
                 break
             case .covered:
-                reportFailure(
-                    .app(
-                        bundleID: item.bundleID,
-                        text: "Couldn’t reach the menu bar icon of \(Self.appName(item.bundleID)): a window covers it."
-                    ))
+                reportFailure(.covered(bundleID: item.bundleID, name: Self.appName(item.bundleID)))
             case .noResponse:
                 reportFailure(.notResponding(bundleID: item.bundleID, name: Self.appName(item.bundleID)))
             }
@@ -1903,22 +1903,44 @@ final class CubbyController {
             let slots = isOn ? MenuBarScanner.agentSlotPIDs() : nil
             Task { @MainActor [weak self] in
                 guard let self else { return }
+                if let slots, slots.contains(pid) {
+                    return openFolded(FoldedTarget(bundleID: item.bundleID, pid: pid, item: item), secondary: secondary)
+                }
                 endLoan()
                 let name = Self.appName(item.bundleID)
-                guard let slots else {
+                guard slots != nil else {
                     reportFailure(.iconNotFound(bundleID: item.bundleID, name: name))
                     return
                 }
-                if !slots.contains(pid) {
-                    menuBarStalled()
-                    reportFailure(
-                        .app(
-                            bundleID: item.bundleID,
-                            text: "Couldn’t open the menu of \(name): the menu bar stopped updating."))
-                } else {
-                    reportFailure(.noRoom(bundleID: item.bundleID, name: name))
+                menuBarStalled()
+                reportFailure(
+                    .app(
+                        bundleID: item.bundleID,
+                        text: "Couldn’t open the menu of \(name): the menu bar stopped updating."))
+            }
+        }
+    }
+
+    /// Still lent, the icon folded behind the overflow arrow: open its menu from there
+    /// (`FoldedOpener`), then switch the app off again. The loan lasts until the menu closes.
+    private func openFolded(_ target: FoldedTarget, secondary: Bool) {
+        presser.openFolded(target, preferred: prefs.preferredMethod(for: target.bundleID), secondary: secondary) {
+            [weak self] result in
+            guard let self else { return }
+            endLoan()
+            logger.info(
+                "menu of \(target.bundleID, privacy: .public): folded \(LogEvent.openFolded.tag("route=\(result.route.rawValue) ok=\(result.ok)"), privacy: .public)"
+            )
+            if !result.ok {
+                let name = Self.appName(target.bundleID)
+                switch result.press {
+                case .covered: reportFailure(.covered(bundleID: target.bundleID, name: name))
+                case .noResponse: reportFailure(.notResponding(bundleID: target.bundleID, name: name))
+                default: reportFailure(.noRoom(bundleID: target.bundleID, name: name))
                 }
             }
+            // An app opened without a scanned item may have published its icons by now.
+            if target.item == nil { rebuildEntries() }
         }
     }
 

@@ -155,6 +155,87 @@ package enum MenuBarScanner {
         return found
     }
 
+    /// Identifier of MenuBarAgent's overflow arrow («), a direct child of its window. While
+    /// the bar is expanded it reads `menu-bar-overflow-indicator-expanded` (macOS 27.3).
+    package static let overflowIdentifier = "menu-bar-overflow-indicator"
+
+    /// One app's place in MenuBarAgent's live window: the app's own elements in their slot
+    /// groups, and the overflow arrow of that same window with its identifier.
+    package struct AgentBar<Node> {
+        package var slots: [Node] = []
+        package var overflow: (node: Node, isExpanded: Bool)?
+    }
+
+    /// Finds the app's elements and the overflow arrow in MenuBarAgent's live window: the
+    /// one holding the app's slot, else the first one holding any app's slot. MenuBarAgent
+    /// keeps a copy of its window per Space or display, and only the live one's arrow
+    /// follows the bar; pressing a stale copy toggles the bar the wrong way. Stale copies
+    /// list the same slot elements without a frame (macOS 27.3), so only an element with a
+    /// frame counts as a slot. Walks like `slotPIDs`, never opening an app's element. Nil
+    /// when out of time.
+    package static func agentBar<Node>(
+        windows: [Node],
+        agentPID: pid_t,
+        target: pid_t,
+        depth limit: Int = slotDepth,
+        isExpired: () -> Bool = { false },
+        children: (Node) -> [Node],
+        pid: (Node) -> pid_t?,
+        identifier: (Node) -> String?,
+        hasFrame: (Node) -> Bool = { _ in true }
+    ) -> AgentBar<Node>? {
+        var anyLive: AgentBar<Node>?
+        for window in windows {
+            var bar = AgentBar<Node>()
+            var hasSlots = false
+            var pending = [(window, 0)]
+            while let (node, depth) = pending.popLast() {
+                if isExpired() { return nil }
+                for kid in children(node) {
+                    guard let owner = pid(kid) else { continue }
+                    if owner != agentPID {
+                        guard hasFrame(kid) else { continue }
+                        hasSlots = true
+                        if owner == target { bar.slots.append(kid) }
+                        continue
+                    }
+                    if depth == 0, bar.overflow == nil, let id = identifier(kid), id.hasPrefix(overflowIdentifier) {
+                        bar.overflow = (kid, id != overflowIdentifier)
+                    } else if depth + 1 < limit {
+                        pending.append((kid, depth + 1))
+                    }
+                }
+            }
+            if !bar.slots.isEmpty { return bar }
+            if hasSlots, anyLive == nil { anyLive = bar }
+        }
+        return anyLive ?? AgentBar()
+    }
+
+    /// `agentBar` read from MenuBarAgent, the app's elements in x order (the order a scan
+    /// lists them in). Nil when MenuBarAgent is not running, does not answer or runs out of
+    /// `slotBudget`.
+    package static func agentBar(pid target: pid_t) -> AgentBar<AXUIElement>? {
+        guard let agentPID = MenuBarAgentWatch.currentPID() else { return nil }
+        let windows = elementsAttribute(application(agentPID), kAXWindowsAttribute)
+        guard !windows.isEmpty else { return nil }
+        let deadline = ContinuousClock.now + slotBudget
+        guard
+            var bar = agentBar(
+                windows: windows, agentPID: agentPID, target: target,
+                isExpired: { ContinuousClock.now >= deadline },
+                children: { element in
+                    AXUIElementSetMessagingTimeout(element, messagingTimeout)
+                    return elementsAttribute(element, kAXChildrenAttribute)
+                },
+                pid: pid(of:),
+                identifier: { stringAttribute($0, kAXIdentifierAttribute) },
+                hasFrame: { frame(of: $0) != nil })
+        else { return nil }
+        bar.slots.sort { (frame(of: $0)?.minX ?? .infinity) < (frame(of: $1)?.minX ?? .infinity) }
+        return bar
+    }
+
     /// Status items of one app; empty when it has none or does not answer. Reads only
     /// labels: the press re-reads geometry when it needs it, so frames are not fetched.
     static func items(pid: pid_t, bundleID: String) -> [MenuBarItem] {

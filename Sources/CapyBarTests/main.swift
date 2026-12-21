@@ -11,6 +11,8 @@ let suites: [(name: String, run: @MainActor () -> Void)] = [
     ("installLocationTests", { installLocationTests() }),
     ("preferencesTests", { preferencesTests() }),
     ("presserTests", { presserTests() }),
+    ("foldedOpenerTests", { foldedOpenerTests() }),
+    ("agentBarTests", { agentBarTests() }),
     ("menuCopyTests", { menuCopyTests() }),
     ("scannerTests", { scannerTests() }),
     ("accessibilityTrustTests", { accessibilityTrustTests() }),

@@ -78,8 +78,12 @@ func panelNotesTests() {
     section("Panel notes: failure wording")
     check(
         PanelNotes.Report.noRoom(bundleID: "a", name: "Alpha")
-            == .app(bundleID: "a", text: "Couldn’t open the menu of Alpha: not enough room in the menu bar."),
-        "no room: the item is folded")
+            == .app(
+                bundleID: "a",
+                text:
+                    "Couldn’t open the menu of Alpha: not enough room in the menu bar. Hide another app, or show this one and click «."
+            ),
+        "no room: the item is folded, with the way out")
     check(
         PanelNotes.Report.iconNotFound(bundleID: "a", name: "Alpha")
             == .app(bundleID: "a", text: "Couldn’t find the menu bar icon of Alpha."),

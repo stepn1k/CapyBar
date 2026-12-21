@@ -44,6 +44,9 @@ package enum LogEvent: String, CaseIterable, Sendable {
     case menuBarNotShown = "menubar.not-shown"
     /// The user restarted the menu bar from the panel (`ok=`).
     case menuBarRestart = "menubar.restart"
+    /// A click opened, or failed to open, an icon folded behind the overflow arrow
+    /// (`route=slot|expand|none ok=`).
+    case openFolded = "open.folded"
 
     /// `[event=reconcile.done trigger=woke]`: the marker and its details.
     package func tag(_ details: String = "") -> String {

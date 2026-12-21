@@ -35,9 +35,18 @@ package struct PanelNotes: Equatable, Sendable {
             }
         }
 
-        /// The item is folded behind the overflow arrow: macOS had no room to draw it.
+        /// The item is folded behind the overflow arrow and couldn't be opened from there.
+        /// A hidden app is switched off again, so it isn't behind « until it is shown.
         package static func noRoom(bundleID: String, name: String) -> Report {
-            .app(bundleID: bundleID, text: "Couldn’t open the menu of \(name): not enough room in the menu bar.")
+            .app(
+                bundleID: bundleID,
+                text:
+                    "Couldn’t open the menu of \(name): not enough room in the menu bar. Hide another app, or show this one and click «."
+            )
+        }
+
+        package static func covered(bundleID: String, name: String) -> Report {
+            .app(bundleID: bundleID, text: "Couldn’t reach the menu bar icon of \(name): a window covers it.")
         }
 
         package static func iconNotFound(bundleID: String, name: String) -> Report {

@@ -267,6 +267,20 @@ package final class ItemPresser: Sendable {
         }
     }
 
+    /// Opens the menu of an icon folded behind the overflow arrow while its app is lent
+    /// (`FoldedOpener`), on the press queue: it blocks until the menu closes.
+    @MainActor
+    package func openFolded(
+        _ target: FoldedTarget, preferred: PressMethod, secondary: Bool,
+        completion: @escaping @MainActor @Sendable (FoldedResult) -> Void
+    ) {
+        queue.async {
+            let result = FoldedOpener.run(
+                target, secondary: secondary, env: SystemFoldedEnvironment(preferred: preferred))
+            Task { @MainActor in completion(result) }
+        }
+    }
+
     // MARK: - Decision logic (on `queue`)
 
     /// One press, never two: a second press would close what the first opened.
