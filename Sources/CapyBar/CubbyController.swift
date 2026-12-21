@@ -750,8 +750,7 @@ final class CubbyController {
 
     /// At Quit, from the alert's button: the user chose to restart the menu bar.
     func restartMenuBarBeforeQuitting() {
-        guard let pid = MenuBarAgentWatch.currentPID(), pid > 0 else { return }
-        let ok = kill(pid, SIGTERM) == 0
+        let ok = MenuBarAgentWatch.restart() != nil
         logger.info("menu bar restarted at quit \(LogEvent.menuBarRestart.tag("ok=\(ok)"), privacy: .public)")
     }
 
@@ -1457,15 +1456,12 @@ final class CubbyController {
     /// bar blink, so CapyBar never does it by itself. launchd starts it again; the new one
     /// is noticed like any MenuBarAgent restart, which checks the list and the stall again.
     func restartMenuBar() {
-        guard menuBarProblem != nil, !isRestartingMenuBar, let pid = MenuBarAgentWatch.currentPID(), pid > 0
-        else { return }
-        isRestartingMenuBar = true
-        // Asked again right before: never signal a pid that was reused meanwhile.
-        guard MenuBarAgentWatch.currentPID() == pid, kill(pid, SIGTERM) == 0 else {
-            isRestartingMenuBar = false
+        guard menuBarProblem != nil, !isRestartingMenuBar else { return }
+        guard let pid = MenuBarAgentWatch.restart() else {
             logger.error("couldn’t restart the menu bar \(LogEvent.menuBarRestart.tag("ok=false"), privacy: .public)")
             return
         }
+        isRestartingMenuBar = true
         let checks: [Duration] = [.seconds(1), .seconds(3)]
         for (index, delay) in checks.enumerated() {
             Task { [weak self] in

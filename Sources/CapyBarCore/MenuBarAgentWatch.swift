@@ -24,4 +24,15 @@ public struct MenuBarAgentWatch: Sendable {
         NSRunningApplication.runningApplications(withBundleIdentifier: bundleID)
             .first { !$0.isTerminated }?.processIdentifier
     }
+
+    /// Quits MenuBarAgent so launchd starts a fresh one. Only from a user's click: the whole
+    /// menu bar blinks. The pid is asked again right before the signal, so a pid reused
+    /// meanwhile is never signalled. Returns the pid that was signalled, nil if none was.
+    public static func restart(
+        currentPID: () -> pid_t? = MenuBarAgentWatch.currentPID,
+        terminate: (pid_t) -> Bool = { kill($0, SIGTERM) == 0 }
+    ) -> pid_t? {
+        guard let pid = currentPID(), pid > 0, currentPID() == pid, terminate(pid) else { return nil }
+        return pid
+    }
 }
