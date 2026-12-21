@@ -4,10 +4,11 @@ import ApplicationServices
 /// How a folded icon's menu was reached, for `[event=open.folded route=… ok=…]`: the last
 /// route tried, or none when neither could be tried.
 package enum FoldedRoute: String, Sendable {
-    /// AXPress on the app's own element in its MenuBarAgent slot: no change to the bar.
-    case slot
     /// The overflow arrow («) expanded, the drawn item pressed, the arrow collapsed again.
     case expand
+    /// AXPress on the app's own element in its MenuBarAgent slot, when the item was never
+    /// drawn: the menu opens at the folded spot.
+    case slot
     case none
 }
 
@@ -82,15 +83,18 @@ package protocol FoldedEnvironment: AnyObject {
 /// Opens the menu of an icon macOS folded behind the overflow arrow (`«`) while its app is
 /// lent its switch. Measured on macOS 27.3:
 ///
-/// 1. The app's own element in its MenuBarAgent slot takes AXPress and opens its menu at the
-///    folded spot, leaving the bar as it is. The call blocks while the menu tracks, so it
-///    gets a short timeout, and a timeout counts as delivered. A delivered press is never
-///    repeated, menu or not: an icon that acts on a click (a toggle) would act again.
-/// 2. Otherwise (no slot element, a refused press, a right click) the arrow is expanded: folded items are drawn left of the notch within about
-///    0.1 s and are pressed like any revealed item. The bar stays expanded until pressed
-///    again (or an app switch), so CapyBar collapses it on every path after it expanded it,
-///    and only while it is still expanded. An arrow the user expanded is left as it is.
+/// 1. The arrow is expanded: folded items are drawn left of the notch within about 0.1 s,
+///    where the user sees which icon opens, and the item is pressed like any lent one. The
+///    bar stays expanded until pressed again (or an app switch), so CapyBar collapses it on
+///    every path after it expanded it, and only while it is still expanded. An arrow the
+///    user expanded is left as it is.
+/// 2. Only when the item is never drawn (or there is no arrow): the app's own element in its
+///    MenuBarAgent slot takes AXPress and opens its menu at the folded spot. The call blocks
+///    while the menu tracks, so it gets a short timeout, and a timeout counts as delivered.
+///    A delivered press is never repeated, menu or not: an icon that acts on a click (a
+///    toggle) would act again. A right click has no Accessibility form and skips it.
 ///
+/// An item that was drawn and pressed is never pressed again another way, for the same reason.
 /// Runs on the press queue: it blocks while the menu is open.
 package enum FoldedOpener {
     /// AX messaging timeout for the slot press. The press itself is delivered at once; the
@@ -105,50 +109,51 @@ package enum FoldedOpener {
 
     package static func run(_ target: FoldedTarget, secondary: Bool, env: some FoldedEnvironment) -> FoldedResult {
         guard env.isSameApp(target) else { return FoldedResult(route: .none, ok: false) }
-        var tried = FoldedRoute.none
-        // A right click has no Accessibility form: only a drawn item takes one.
-        if !secondary {
-            let before = env.windowSnapshot(target.pid)
-            switch env.pressSlot(target) {
-            case .pressed(let frame):
-                tried = .slot
-                let menu = env.menuWindows(target.pid, anchor: frame, excluding: before, timeout: slotMenuTimeout)
-                guard !menu.isEmpty else {
-                    // Delivered, and no menu: an icon that acts on a click (a toggle) has
-                    // acted. Pressing it again on the expanded bar would act twice.
-                    return FoldedResult(route: .slot, press: .responded, ok: true)
-                }
-                env.waitUntilClosed(menu, pid: target.pid)
-                return FoldedResult(route: .slot, ok: true)
-            case .refused:
-                tried = .slot
-            case .notFound:
-                break
-            }
-        }
-        let expandedHere: Bool
+        var expanded = false
+        var expandedHere = false
         switch env.pressOverflow(pid: target.pid, expanded: false) {
-        case .notFound:
-            return FoldedResult(route: tried, ok: false)
-        case .failed:
-            _ = env.pressOverflow(pid: target.pid, expanded: true)
-            return FoldedResult(route: .expand, ok: false)
         case .pressed:
+            expanded = true
             expandedHere = true
         case .otherState:
             // Already expanded by the user: theirs to collapse.
-            expandedHere = false
+            expanded = true
+        case .failed:
+            // The bar may have expanded anyway: put it back, then try the slot.
+            _ = env.pressOverflow(pid: target.pid, expanded: true)
+        case .notFound:
+            break
         }
-        let outcome = env.waitForExpandedItem(target, timeout: expandTimeout).map {
-            env.press($0, secondary: secondary)
+        if expanded {
+            let item = env.waitForExpandedItem(target, timeout: expandTimeout)
+            let outcome = item.map { env.press($0, secondary: secondary) }
+            if expandedHere { _ = env.pressOverflow(pid: target.pid, expanded: true) }
+            if let outcome {
+                let ok: Bool
+                switch outcome {
+                case .finished, .responded: ok = true
+                default: ok = false
+                }
+                return FoldedResult(route: .expand, press: outcome, ok: ok)
+            }
         }
-        if expandedHere { _ = env.pressOverflow(pid: target.pid, expanded: true) }
-        let ok: Bool
-        switch outcome {
-        case .finished?, .responded?: ok = true
-        default: ok = false
+        let missed = FoldedResult(route: expanded ? .expand : .none, press: expanded ? .notDrawn : nil, ok: false)
+        guard !secondary else { return missed }
+        let before = env.windowSnapshot(target.pid)
+        switch env.pressSlot(target) {
+        case .pressed(let frame):
+            let menu = env.menuWindows(target.pid, anchor: frame, excluding: before, timeout: slotMenuTimeout)
+            guard !menu.isEmpty else {
+                // Delivered, and no menu: an icon that acts on a click has acted.
+                return FoldedResult(route: .slot, press: .responded, ok: true)
+            }
+            env.waitUntilClosed(menu, pid: target.pid)
+            return FoldedResult(route: .slot, ok: true)
+        case .refused:
+            return FoldedResult(route: .slot, ok: false)
+        case .notFound:
+            return missed
         }
-        return FoldedResult(route: .expand, press: outcome ?? .notDrawn, ok: ok)
     }
 }
 
@@ -210,6 +215,7 @@ final class SystemFoldedEnvironment: FoldedEnvironment {
     }
 
     func press(_ item: MenuBarItem, secondary: Bool) -> PressOutcome {
-        ItemPresser.run(item, preferred: preferred, secondary: secondary, env: SystemPressEnvironment())
+        ItemPresser.run(
+            item, preferred: preferred, secondary: secondary, oneDeliveredPress: true, env: SystemPressEnvironment())
     }
 }

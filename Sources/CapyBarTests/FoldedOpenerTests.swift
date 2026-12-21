@@ -69,55 +69,15 @@ func foldedOpenerTests() {
         FoldedOpener.run(target, secondary: secondary, env: bar)
     }
 
-    section("FoldedOpener: the slot press opens the menu")
+    section("FoldedOpener: the arrow expands, the drawn item is pressed")
     do {
         let bar = FoldedBar()
-        let result = run(bar)
-        check(result == FoldedResult(route: .slot, ok: true), "route=slot ok=true")
-        check(bar.closedWaits == [[99]], "the loan lasts until that menu closes")
-        check(bar.arrowPresses.isEmpty && bar.itemPresses.isEmpty, "the bar is never expanded")
-    }
-    do {
-        let bar = FoldedBar()
-        bar.slotMenu = [1]
-        let result = run(bar)
-        check(
-            result == FoldedResult(route: .slot, press: .responded, ok: true),
-            "a window that was there before the press is not the menu")
-    }
-    do {
-        // A toggle icon acts on the press and shows nothing: pressing again would toggle back.
-        let bar = FoldedBar()
-        bar.slotMenu = []
-        let result = run(bar)
-        check(result == FoldedResult(route: .slot, press: .responded, ok: true), "delivered, no menu: done")
-        check(bar.slotPresses == 1, "pressed once")
-        check(bar.arrowPresses.isEmpty && bar.itemPresses.isEmpty, "never pressed again on the expanded bar")
-    }
-
-    section("FoldedOpener: slot fails, the arrow expands")
-    do {
-        let bar = FoldedBar()
-        bar.slot = .refused
         let result = run(bar)
         check(
             result == FoldedResult(route: .expand, press: .finished(.accessibility), ok: true), "route=expand ok=true")
-        check(bar.slotPresses == 1 && bar.itemPresses.count == 1, "one slot press, then one press on the drawn item")
+        check(bar.itemPresses.count == 1 && bar.slotPresses == 0, "the drawn item is pressed, the slot never")
         check(bar.arrowPresses == [false, true], "expanded once, collapsed once after the menu closed")
         check(!bar.isExpanded, "the bar is left as it was")
-    }
-    do {
-        let bar = FoldedBar()
-        bar.slot = .refused
-        let result = run(bar)
-        check(result.route == .expand && result.ok, "a slot element that refuses the press: expand")
-        check(!bar.isExpanded, "and collapse")
-    }
-    do {
-        let bar = FoldedBar()
-        bar.slot = .notFound
-        let result = run(bar)
-        check(result.route == .expand && result.ok && bar.closedWaits.isEmpty, "no slot element: straight to expand")
     }
     do {
         let bar = FoldedBar()
@@ -125,63 +85,98 @@ func foldedOpenerTests() {
         check(run(bar).ok, "a press the app answered with a window counts as opened")
         check(!bar.isExpanded, "collapsed after it")
     }
-
     do {
         let bar = FoldedBar()
-        bar.slot = .refused
         bar.collapsesDuringPress = true
         check(run(bar).ok, "the bar collapsed by itself while the menu was open")
         check(bar.arrowPresses == [false] && !bar.isExpanded, "so it is not pressed again, which would expand it")
+    }
+    do {
+        // A toggle icon may have acted without a window: pressing it another way would act twice.
+        let bar = FoldedBar()
+        bar.pressOutcome = .noResponse
+        let result = run(bar)
+        check(!result.ok && result.press == .noResponse, "the drawn item didn't answer: ok=false")
+        check(bar.slotPresses == 0 && bar.itemPresses.count == 1, "and it is never pressed again through the slot")
+        check(!bar.isExpanded, "collapsed after a failed press too")
     }
 
     section("FoldedOpener: right click")
     do {
         let bar = FoldedBar()
         let result = run(bar, secondary: true)
-        check(bar.slotPresses == 0, "a right click skips the slot press: AXPress opens the left-click menu")
         check(result.route == .expand && bar.itemPresses.first?.1 == true, "it right-clicks the expanded item")
         check(!bar.isExpanded, "and collapses the arrow")
     }
-
-    section("FoldedOpener: expanding fails")
     do {
         let bar = FoldedBar()
-        bar.slot = .refused
+        bar.drawnItem = nil
+        let result = run(bar, secondary: true)
+        check(result == FoldedResult(route: .expand, press: .notDrawn, ok: false), "never drawn: ok=false")
+        check(bar.slotPresses == 0, "no slot press: AXPress opens the left-click menu")
+    }
+
+    section("FoldedOpener: never drawn, the slot press")
+    do {
+        let bar = FoldedBar()
         bar.drawnItem = nil
         let result = run(bar)
-        check(result == FoldedResult(route: .expand, press: .notDrawn, ok: false), "item never drawn: ok=false")
-        check(bar.arrowPresses == [false, true] && !bar.isExpanded, "the arrow is collapsed again")
-        check(bar.itemPresses.isEmpty, "nothing is pressed")
+        check(result == FoldedResult(route: .slot, ok: true), "route=slot ok=true")
+        check(bar.arrowPresses == [false, true] && !bar.isExpanded, "the arrow was collapsed first")
+        check(bar.closedWaits == [[99]], "the loan lasts until that menu closes")
+        check(bar.itemPresses.isEmpty, "no item was pressed")
     }
     do {
         let bar = FoldedBar()
-        bar.slot = .refused
-        bar.pressOutcome = .noResponse
+        bar.drawnItem = nil
+        bar.slotMenu = []
         let result = run(bar)
-        check(!result.ok && result.press == .noResponse, "the expanded item didn't answer: ok=false")
-        check(!bar.isExpanded, "collapsed after a failed press too")
+        check(result == FoldedResult(route: .slot, press: .responded, ok: true), "delivered, no menu: done")
+        check(bar.slotPresses == 1, "pressed once")
     }
     do {
         let bar = FoldedBar()
+        bar.drawnItem = nil
+        bar.slotMenu = [1]
+        check(
+            run(bar) == FoldedResult(route: .slot, press: .responded, ok: true),
+            "a window that was there before the press is not the menu")
+    }
+    do {
+        let bar = FoldedBar()
+        bar.drawnItem = nil
         bar.slot = .refused
+        check(run(bar) == FoldedResult(route: .slot, ok: false), "the slot refuses: ok=false, the note follows")
+    }
+    do {
+        let bar = FoldedBar()
+        bar.drawnItem = nil
+        bar.slot = .notFound
+        check(
+            run(bar) == FoldedResult(route: .expand, press: .notDrawn, ok: false),
+            "no slot element either: route=expand ok=false")
+    }
+
+    section("FoldedOpener: no arrow, or it fails")
+    do {
+        let bar = FoldedBar()
+        bar.hasArrow = false
+        let result = run(bar)
+        check(result == FoldedResult(route: .slot, ok: true), "no arrow: the slot press opens the menu")
+        check(bar.itemPresses.isEmpty, "nothing else is pressed")
+    }
+    do {
+        let bar = FoldedBar()
+        bar.hasArrow = false
+        bar.slot = .notFound
+        check(run(bar) == FoldedResult(route: .none, ok: false), "neither an arrow nor a slot: route=none")
+    }
+    do {
+        let bar = FoldedBar()
         bar.expandFails = true
         let result = run(bar)
-        check(!result.ok && result.route == .expand, "the arrow press returned an error: ok=false")
         check(!bar.isExpanded && bar.itemPresses.isEmpty, "the bar is collapsed in case it expanded anyway")
-    }
-    do {
-        let bar = FoldedBar()
-        bar.slot = .refused
-        bar.hasArrow = false
-        let result = run(bar)
-        check(result == FoldedResult(route: .slot, ok: false), "no arrow: route=slot ok=false, the note follows")
-        check(bar.arrowPresses.isEmpty && bar.itemPresses.isEmpty, "nothing else is pressed")
-    }
-    do {
-        let bar = FoldedBar()
-        bar.slot = .notFound
-        bar.hasArrow = false
-        check(run(bar) == FoldedResult(route: .none, ok: false), "neither a slot nor an arrow: route=none")
+        check(result == FoldedResult(route: .slot, ok: true), "then the slot press")
     }
     do {
         let bar = FoldedBar()
@@ -194,7 +189,6 @@ func foldedOpenerTests() {
     section("FoldedOpener: the arrow the user expanded")
     do {
         let bar = FoldedBar()
-        bar.slot = .refused
         bar.isExpanded = true
         let result = run(bar)
         check(result.route == .expand && result.ok, "the drawn item is pressed")
@@ -202,12 +196,35 @@ func foldedOpenerTests() {
     }
     do {
         let bar = FoldedBar()
-        bar.slot = .refused
         bar.drawnItem = nil
         bar.isExpanded = true
         _ = run(bar)
         check(bar.arrowPresses.isEmpty && bar.isExpanded, "not collapsed after a failure either")
     }
+}
+
+@MainActor
+func foldDetectionTests() {
+    // Measured on macOS 27.3: « at (953.5,1 18×30), folded slots end at its right edge.
+    let arrow = CGRect(x: 953.5, y: 1, width: 18, height: 30)
+    let folded = [CGRect(x: 876, y: 4, width: 95, height: 24), CGRect(x: 823, y: 0, width: 147, height: 33)]
+    let drawn = CGRect(x: 977, y: 4, width: 24, height: 24)
+
+    section("MenuBarScanner.isFolded")
+    check(MenuBarScanner.isFolded(slots: folded, arrow: arrow, arrowExpanded: false), "slots ending at « are folded")
+    check(!MenuBarScanner.isFolded(slots: [drawn], arrow: arrow, arrowExpanded: false), "a drawn icon is not")
+    check(
+        !MenuBarScanner.isFolded(slots: [folded[0], drawn], arrow: arrow, arrowExpanded: false),
+        "an app with one icon drawn is not folded")
+    check(!MenuBarScanner.isFolded(slots: folded, arrow: arrow, arrowExpanded: true), "not while « is expanded")
+    check(!MenuBarScanner.isFolded(slots: folded, arrow: nil, arrowExpanded: false), "no « at all: not folded")
+    check(!MenuBarScanner.isFolded(slots: [], arrow: arrow, arrowExpanded: false), "no slot: not folded")
+
+    section("FoldWatch")
+    var watch = FoldWatch()
+    check(!watch.read(true) && !watch.read(true), "two folded reads are not enough")
+    check(!watch.read(false), "a drawn read starts over")
+    check(!watch.read(true) && !watch.read(true) && watch.read(true), "three in a row: folded")
 }
 
 /// An Accessibility element in MenuBarAgent's windows: owner, identifier and children.

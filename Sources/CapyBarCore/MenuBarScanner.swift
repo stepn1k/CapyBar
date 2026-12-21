@@ -252,11 +252,32 @@ package enum MenuBarScanner {
     /// item was created while hidden publishes it only once MenuBarAgent lays it out.
     package static func waitForItems(pid: pid_t, bundleID: String, timeout: TimeInterval) -> [MenuBarItem] {
         let deadline = Date().addingTimeInterval(timeout)
+        var fold = FoldWatch()
         while true {
             let found = items(pid: pid, bundleID: bundleID)
             if !found.isEmpty || Date() >= deadline { return found }
+            // A folded icon never gets an item: stop waiting as soon as that is clear.
+            if fold.read(isFolded(pid: pid)) { return [] }
             Thread.sleep(forTimeInterval: itemPollInterval)
         }
+    }
+
+    /// How far a folded slot's right edge may sit from the overflow arrow's.
+    static let foldedEdgeSlack: CGFloat = 2
+
+    /// Whether the app's icons are folded behind the overflow arrow: the arrow is folded
+    /// and each of the app's slot elements ends at its right edge. macOS 27.3 stacks the
+    /// slots of folded apps there, while a drawn icon's slot sits where it is drawn.
+    package static func isFolded(slots: [CGRect], arrow: CGRect?, arrowExpanded: Bool) -> Bool {
+        guard let arrow, !arrowExpanded, !slots.isEmpty else { return false }
+        return slots.allSatisfy { abs($0.maxX - arrow.maxX) <= foldedEdgeSlack }
+    }
+
+    /// `isFolded` read from MenuBarAgent's live window. False when it doesn't answer.
+    package static func isFolded(pid: pid_t) -> Bool {
+        guard let bar = agentBar(pid: pid), let arrow = bar.overflow else { return false }
+        return isFolded(
+            slots: bar.slots.compactMap(frame(of:)), arrow: frame(of: arrow.node), arrowExpanded: arrow.isExpanded)
     }
 
     static func children(pid: pid_t, before deadline: ContinuousClock.Instant? = nil) -> [AXUIElement] {

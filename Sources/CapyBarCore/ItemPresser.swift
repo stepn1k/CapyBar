@@ -163,6 +163,21 @@ package enum DrawRead: Equatable, Sendable {
 /// Follows the looks at a revealing item: it is drawn once the same frame comes three
 /// times in a row (`FrameSettle`), and covered while the same frame is covered three times
 /// in a row. Any other look starts both counts over.
+/// Consecutive reads of an icon folded behind the overflow arrow, so a lent icon on its way
+/// into the bar is not taken for a folded one.
+package struct FoldWatch {
+    package static let reads = 3
+    private var count = 0
+
+    package init() {}
+
+    /// Returns true once the icon read folded `reads` times in a row.
+    package mutating func read(_ folded: Bool) -> Bool {
+        count = folded ? count + 1 : 0
+        return count >= Self.reads
+    }
+}
+
 package struct DrawWatch {
     private var drawn = FrameSettle()
     private var covering = FrameSettle()
@@ -305,9 +320,11 @@ package final class ItemPresser: Sendable {
         }
     }
 
+    /// `oneDeliveredPress`: an AXPress the item took and that showed nothing ends the press
+    /// as responded, with no click after it (an icon that acts on a click has acted).
     package static func run(
         _ item: MenuBarItem, preferred: PressMethod, secondary: Bool = false,
-        after previous: PressSnapshot? = nil, env: any PressEnvironment
+        after previous: PressSnapshot? = nil, oneDeliveredPress: Bool = false, env: any PressEnvironment
     ) -> PressOutcome {
         guard env.isSameApp(item) else { return .notDrawn }
         let drawing = env.waitUntilDrawn(item)
@@ -366,6 +383,7 @@ package final class ItemPresser: Sendable {
                 // second press now would be wrong.
                 if blocked { return success ? .finished(.accessibility) : .noResponse }
                 if !success { continue }
+                if oneDeliveredPress { return .responded }
             case .click, .secondaryClick:
                 guard let point = env.safeClickPoint(item),
                     env.click(at: point, secondary: method == .secondaryClick)
@@ -409,10 +427,12 @@ package final class ItemPresser: Sendable {
     /// stays listed for the rest of the wait.
     ///
     /// If the item settles in the bar but a window keeps lying over its centre, the wait
-    /// ends as `.covered`, so the user learns that, not that the bar has no room.
+    /// ends as `.covered`, so the user learns that, not that the bar has no room. An icon
+    /// folded behind the overflow arrow ends it early as `.missing`.
     static func waitUntilDrawn(_ item: MenuBarItem) -> DrawResult {
         let deadline = Date().addingTimeInterval(drawTimeout)
         var watch = DrawWatch()
+        var fold = FoldWatch()
         var isListed = false
         while Date() < deadline {
             var read = DrawRead.missing
@@ -432,6 +452,9 @@ package final class ItemPresser: Sendable {
             if watch.read(read), case .item(let frame) = read {
                 return .drawn(DrawnItem(frame: frame, element: found))
             }
+            // A folded icon is never drawn: stop waiting as soon as that is clear.
+            let isMissing = if case .missing = read { true } else { false }
+            if fold.read(isMissing && MenuBarScanner.isFolded(pid: item.pid)) { return .missing }
             Thread.sleep(forTimeInterval: drawPollInterval)
         }
         return watch.isCovered ? .covered : .missing

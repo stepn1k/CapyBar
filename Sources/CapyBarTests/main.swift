@@ -13,6 +13,7 @@ let suites: [(name: String, run: @MainActor () -> Void)] = [
     ("presserTests", { presserTests() }),
     ("foldedOpenerTests", { foldedOpenerTests() }),
     ("agentBarTests", { agentBarTests() }),
+    ("foldDetectionTests", { foldDetectionTests() }),
     ("menuCopyTests", { menuCopyTests() }),
     ("scannerTests", { scannerTests() }),
     ("accessibilityTrustTests", { accessibilityTrustTests() }),

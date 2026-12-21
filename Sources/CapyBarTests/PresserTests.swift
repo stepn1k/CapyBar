@@ -107,6 +107,22 @@ func presserTests() {
         check(env.closedWaits == [menu] && env.clicks.isEmpty, "waits for that popover to close, never clicks")
     }
 
+    do {
+        let env = ScriptedEnvironment()
+        let outcome = ItemPresser.run(item, preferred: .accessibility, oneDeliveredPress: true, env: env)
+        check(
+            outcome == .responded && env.axPresses == 1 && env.clicks.isEmpty,
+            "one delivered press (folded icon): nothing shown counts as responded, no click after")
+    }
+    do {
+        let env = ScriptedEnvironment()
+        env.axResults = [(false, 0.01)]
+        let outcome = ItemPresser.run(item, preferred: .accessibility, oneDeliveredPress: true, env: env)
+        check(
+            env.clicks.count == 1 && outcome == .noResponse,
+            "one delivered press: a refused AXPress still falls back to a click")
+    }
+
     section("ItemPresser: menus that block AXPress")
     do {
         let env = ScriptedEnvironment()
