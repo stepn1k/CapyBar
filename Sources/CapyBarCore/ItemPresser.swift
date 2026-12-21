@@ -9,12 +9,12 @@ public enum PressMethod: String, Sendable {
 public enum PressOutcome: Sendable, Equatable {
     /// The item's menu or popover opened and has been closed again by the user.
     case finished(PressMethod)
-    /// The item's app is gone or the item never showed up after being revealed.
+    /// The item's app is gone or the item never showed up after its app was lent its switch.
     case notDrawn
     /// The revealed icon settled in the menu bar, but a window lies over its centre (the
     /// app's own, or another one): it was not pressed.
     case covered
-    /// The app answered the press made before the reveal after all (a late window, or it
+    /// The app answered the press made before the loan after all (a late window, or it
     /// came to the front): nothing was pressed again, and nothing was learned about how
     /// its icon takes a press.
     case responded
@@ -22,7 +22,7 @@ public enum PressOutcome: Sendable, Equatable {
     case noResponse
 }
 
-/// Baseline for one click, including the time spent revealing the icon.
+/// Baseline for one click, including the time the loan takes to draw the icon.
 public struct PressSnapshot: Sendable, Equatable {
     let windows: Set<CGWindowID>
     let wasFrontmost: Bool
@@ -212,7 +212,7 @@ public final class ItemPresser: Sendable {
     static let quickLook: TimeInterval = 0.1
     /// A press that blocked at least this long tracked a menu (NSMenu blocks AXPress).
     static let menuTrackingThreshold: TimeInterval = 0.3
-    /// Upper bound for keeping an item revealed while its menu stays open.
+    /// Upper bound for keeping an item's switch lent while its menu stays open.
     static let closeTimeout: TimeInterval = 120
     static let pressMessagingTimeout: Float = 60
     /// A status item is at most this tall/wide; anything bigger is not a menu bar item.
@@ -232,7 +232,7 @@ public final class ItemPresser: Sendable {
 
     public init() {}
 
-    /// Call right after the item's app has been revealed. `secondary` asks for the item's
+    /// Call right after the item's app has been lent its switch. `secondary` asks for the item's
     /// right-click menu.
     @MainActor
     public func press(
@@ -377,7 +377,7 @@ public final class ItemPresser: Sendable {
         AppIdentity.isRunning(item.bundleID, pid: item.pid)
     }
 
-    /// Re-resolves the item after the reveal and waits until it is drawn where its frame
+    /// Re-resolves the item after the loan and waits until it is drawn where its frame
     /// says and that frame is stable for three reads in a row (the reveal animates it
     /// into place).
     ///
@@ -640,7 +640,7 @@ public final class ItemPresser: Sendable {
 
     /// New windows of the item's app that look like its menu or popover: above the normal
     /// window layer, or a window whose top edge hangs right under the menu bar near the
-    /// item. An unrelated document window the app opens does not keep the item revealed.
+    /// item. An unrelated document window the app opens does not keep the switch lent.
     static func waitForMenuWindows(
         of pid: pid_t,
         anchor: CGRect,

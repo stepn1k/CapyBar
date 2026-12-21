@@ -89,7 +89,7 @@ public final class MenuBarSwitches {
     /// Save a hide before switching off. Commit a show only after a successful
     /// reconcile so a failed write leaves the original row available for a retry.
     public func reconcile(
-        hidden: inout Set<String>, hiding: Bool, reveal: (target: String, group: Set<String>)?,
+        hidden: inout Set<String>, hiding: Bool, loan: (target: String, group: Set<String>)?,
         toggle: (id: String, hide: Bool)? = nil, settingsActive: Bool
     ) -> Outcome {
         var requested = hidden
@@ -106,10 +106,10 @@ public final class MenuBarSwitches {
         }
         let wanted =
             hiding
-            ? Allowlist.switchedOff(hidden: requested, revealed: reveal?.group ?? [], ownBundleID: ownBundleID) : []
+            ? Allowlist.switchedOff(hidden: requested, lent: loan?.group ?? [], ownBundleID: ownBundleID) : []
         let outcome = apply(
             hide: wanted, intent: requested, forceOn: forceOn,
-            lend: reveal.map { [$0.target] } ?? [], settingsActive: settingsActive)
+            lend: loan.map { [$0.target] } ?? [], settingsActive: settingsActive)
         var next = outcome.failed && !forceOn.isEmpty ? hidden : requested
         next.formUnion(outcome.covered.filter(canGroup))
         next.subtract(outcome.letGo)

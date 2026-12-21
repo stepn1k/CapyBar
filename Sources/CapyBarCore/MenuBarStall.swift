@@ -21,7 +21,7 @@ public enum MenuBarStall {
     }
 
     /// - Parameters:
-    ///   - expectedGone: running processes of entries just switched off (not revealed).
+    ///   - expectedGone: running processes of entries just switched off (not lent).
     ///   - unlistedRunning: running hidden apps without an entry.
     ///   - slots: `MenuBarScanner.agentSlotPIDs()`, nil when MenuBarAgent didn't answer.
     /// A stall wins over unlisted apps: restarting the menu bar is the answer to both.

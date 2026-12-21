@@ -5,11 +5,11 @@ import Foundation
 public enum Allowlist {
 
     /// Apps whose "Allow in the Menu Bar" switch CapyBar wants off: the hidden ones, except
-    /// those revealed for a click, CapyBar itself and Apple's own processes. It does not
+    /// those lent their switch for a click, CapyBar itself and Apple's own processes. It does not
     /// depend on what runs: a hidden app that is not running stays switched off, so its icon
     /// never flashes when it starts.
-    public static func switchedOff(hidden: Set<String>, revealed: Set<String>, ownBundleID own: String) -> Set<String> {
-        hidden.subtracting(revealed).subtracting([own]).filter { !isAppleProcess($0) }
+    public static func switchedOff(hidden: Set<String>, lent: Set<String>, ownBundleID own: String) -> Set<String> {
+        hidden.subtracting(lent).subtracting([own]).filter { !isAppleProcess($0) }
     }
 
     /// Apps seen for the first time go into the cubby when `hideNewApps` is on —
@@ -54,7 +54,7 @@ public enum Allowlist {
         return !scanned.contains { (rows[$0] ?? $0) == row }
     }
 
-    /// Why a revealed app showed no status item in Accessibility.
+    /// Why an app lent its switch showed no status item in Accessibility.
     public enum MissingIcon: Equatable, Sendable {
         /// MenuBarAgent has a place for it, but the bar is full and macOS folded it
         /// behind the overflow arrow. The app does have an icon.

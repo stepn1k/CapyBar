@@ -7,15 +7,15 @@ func allowlistTests() {
     do {
         let own = "app.capybar.CapyBar"
         check(
-            Allowlist.switchedOff(hidden: ["a", "b"], revealed: [], ownBundleID: own) == ["a", "b"],
+            Allowlist.switchedOff(hidden: ["a", "b"], lent: [], ownBundleID: own) == ["a", "b"],
             "every hidden app is switched off, running or not")
         check(
-            Allowlist.switchedOff(hidden: ["a", "b"], revealed: ["b"], ownBundleID: own) == ["a"],
-            "a revealed app is switched back on")
+            Allowlist.switchedOff(hidden: ["a", "b"], lent: ["b"], ownBundleID: own) == ["a"],
+            "an app lent its switch is switched back on")
         check(
-            Allowlist.switchedOff(hidden: ["a", own, "com.apple.Siri"], revealed: [], ownBundleID: own) == ["a"],
+            Allowlist.switchedOff(hidden: ["a", own, "com.apple.Siri"], lent: [], ownBundleID: own) == ["a"],
             "never CapyBar itself, never Apple's own processes")
-        check(Allowlist.switchedOff(hidden: [], revealed: [], ownBundleID: own).isEmpty, "nothing hidden: nothing off")
+        check(Allowlist.switchedOff(hidden: [], lent: [], ownBundleID: own).isEmpty, "nothing hidden: nothing off")
     }
 
     let own = "app.capybar.CapyBar"

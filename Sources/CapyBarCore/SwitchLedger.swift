@@ -77,7 +77,7 @@ public struct SwitchPlan: Equatable, Sendable {
     /// without those left on: what CapyBar's hidden set must cover.
     public var coveredKeys: Set<String> = []
     /// Keys switched on for `lend` that weren't CapyBar's: the user's own switches, to be
-    /// switched back off through `relock` when the reveal ends.
+    /// switched back off through `relock` when the loan ends.
     public var lent: Set<String> = []
     /// Keys of `relock` switched back off now, never recorded.
     public var relock: Set<String> = []
@@ -97,7 +97,7 @@ public struct SwitchPlan: Equatable, Sendable {
     ///   - forceOn: bundle IDs the user just showed in CapyBar: their entries are switched
     ///     on even when CapyBar didn't switch them off (an explicit action in CapyBar), but
     ///     never recorded in the ledger.
-    ///   - lend: bundle IDs revealed for a click: switched on like `forceOn`, and an entry
+    ///   - lend: bundle IDs lent for a click: switched on like `forceOn`, and an entry
     ///     the user had switched off is reported in `lent`, so it goes back off afterwards.
     ///   - relock: entry keys lent earlier: switched back off unless `forceOn` or `lend`
     ///     still holds them on, and never recorded (they are the user's own switches).

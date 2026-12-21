@@ -61,7 +61,7 @@ public final class Preferences {
         set { writeSet(newValue, Key.known) }
     }
 
-    /// Hidden apps that showed no menu bar icon even while revealed. They are left out
+    /// Hidden apps that showed no menu bar icon even while lent their switch. They are left out
     /// of the cubby until a scan finds an icon for them.
     public var iconless: Set<String> {
         get { readSet(Key.iconless) }

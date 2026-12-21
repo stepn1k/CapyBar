@@ -286,14 +286,14 @@ func menuBarSwitchesTests() {
         check(hiddenAtFlush == ["com.two"], "a let-go leaves the hidden set in the same flush as the record")
     }
 
-    section("MenuBarSwitches: a reveal lends the user's own switch")
+    section("MenuBarSwitches: a loan of the user's own switch")
     withTestDefaults { _, prefs in
         let store = FakeAllowListStore(standardList())
         let switches = make(store, prefs)
         switches.apply(hide: [], intent: ["com.users"], lend: ["com.users"])
         check(switches.lentKeys == ["com.users"] && store.isAllowed("com.users") == true, "on, and reported as lent")
         switches.apply(hide: ["com.users"], intent: ["com.users"])
-        check(store.isAllowed("com.users") == false && switches.lentKeys.isEmpty, "back off when the reveal ends")
+        check(store.isAllowed("com.users") == false && switches.lentKeys.isEmpty, "back off when the loan ends")
         check(prefs.switchLedger.isEmpty, "never recorded")
         store.failWrites = true
         switches.apply(hide: [], intent: [], lend: ["com.users"])
