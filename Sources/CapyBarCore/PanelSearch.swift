@@ -2,7 +2,7 @@ import Foundation
 
 /// Filters the panel by what the user types: case, accents and width are ignored, and
 /// better matches come first.
-public enum PanelSearch {
+package enum PanelSearch {
 
     /// Indices into `titles` that match `query`, best first; ties keep the panel's order.
     /// An empty query matches everything in order.
@@ -10,7 +10,7 @@ public enum PanelSearch {
     /// Ranking: the title starts with the query, then a word starts with it, then the
     /// initials do ("im" for "iStat Menus"), then it appears anywhere. A query of several
     /// words matches a title that contains every one of them.
-    public static func matches(_ query: String, in titles: [String]) -> [Int] {
+    package static func matches(_ query: String, in titles: [String]) -> [Int] {
         let needle = normalize(query)
         guard !needle.isEmpty else { return Array(titles.indices) }
         let tokens = needle.split(separator: " ").map(String.init)
@@ -25,7 +25,7 @@ public enum PanelSearch {
     /// Matched the way `matches` matches (case, accents, width and runs of spaces are
     /// ignored); the rest keeps the title's own spelling. Nil when the title doesn't start
     /// with the query, or nothing of it is left.
-    public static func completion(of query: String, in title: String) -> String? {
+    package static func completion(of query: String, in title: String) -> String? {
         var typed = query.drop { $0.isWhitespace }
         var rest = title.drop { $0.isWhitespace }
         guard !typed.isEmpty else { return nil }

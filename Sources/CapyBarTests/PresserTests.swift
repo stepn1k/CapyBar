@@ -7,6 +7,8 @@ import Foundation
 final class ScriptedEnvironment: PressEnvironment {
     var sameApp = true
     var drawn: DrawnItem? = DrawnItem(frame: CGRect(x: 900, y: 4, width: 30, height: 24))
+    /// With `drawn` nil: the icon settled but a window lies over it.
+    var covered = false
     /// Results of successive AXPress calls: (success, seconds the call blocked).
     var axResults: [(Bool, TimeInterval)] = []
     /// Answers successive menu-window queries; gets (query number, timeout).
@@ -20,7 +22,10 @@ final class ScriptedEnvironment: PressEnvironment {
     private var menuQueries = 0
 
     func isSameApp(_ item: MenuBarItem) -> Bool { sameApp }
-    func waitUntilDrawn(_ item: MenuBarItem) -> DrawnItem? { drawn }
+    func waitUntilDrawn(_ item: MenuBarItem) -> DrawResult {
+        if let drawn { return .drawn(drawn) }
+        return covered ? .covered : .missing
+    }
 
     func axPress(_ drawn: DrawnItem) -> (success: Bool, elapsed: TimeInterval) {
         defer { axPresses += 1 }
@@ -100,6 +105,22 @@ func presserTests() {
         let outcome = ItemPresser.run(item, preferred: .accessibility, env: env)
         check(outcome == .finished(.accessibility), "AXPress opens a popover: finished via Accessibility")
         check(env.closedWaits == [menu] && env.clicks.isEmpty, "waits for that popover to close, never clicks")
+    }
+
+    do {
+        let env = ScriptedEnvironment()
+        let outcome = ItemPresser.run(item, preferred: .accessibility, oneDeliveredPress: true, env: env)
+        check(
+            outcome == .responded && env.axPresses == 1 && env.clicks.isEmpty,
+            "one delivered press (folded icon): nothing shown counts as responded, no click after")
+    }
+    do {
+        let env = ScriptedEnvironment()
+        env.axResults = [(false, 0.01)]
+        let outcome = ItemPresser.run(item, preferred: .accessibility, oneDeliveredPress: true, env: env)
+        check(
+            env.clicks.count == 1 && outcome == .noResponse,
+            "one delivered press: a refused AXPress still falls back to a click")
     }
 
     section("ItemPresser: menus that block AXPress")
@@ -383,8 +404,8 @@ func presserTests() {
         env.drawn = nil
         let result = ItemPresser.run(item, preferred: .click, after: snapshot, env: env)
         check(
-            result == .finished(.accessibility) && env.clicks.isEmpty,
-            "a late activation counts even if the icon never fits")
+            result == .responded && env.clicks.isEmpty && env.axPresses == 0,
+            "a late activation counts even if the icon never fits, and teaches no press method")
     }
     do {
         let env = ScriptedEnvironment()
@@ -407,6 +428,139 @@ func presserTests() {
         env.sameApp = false
         check(ItemPresser.runInPlace(item, env: env) == .gone, "pid now belongs to another app: gone")
         check(env.inPlacePresses == 0, "and nothing is pressed")
+    }
+
+    section("ItemPresser: answers away from the menu bar")
+    do {
+        let env = ScriptedEnvironment()
+        env.shownScript = { _ in .responded }
+        check(ItemPresser.runInPlace(item, env: env) == .opened, "a launcher opens (Claude's Quick Entry): opened")
+        check(env.closedWaits.isEmpty, "it is not waited for: it stays as long as the app wants")
+        check(env.inPlacePresses == 1 && env.axPresses == 0 && env.clicks.isEmpty, "one press, no reveal press")
+    }
+    do {
+        let env = ScriptedEnvironment()
+        guard case .nothingShown(let snapshot) = ItemPresser.runInPlace(item, env: env) else {
+            return check(false, "nothing within the open timeout")
+        }
+        env.shownScript = { _ in .responded }
+        let late = ItemPresser.run(item, preferred: .click, after: snapshot, env: env)
+        check(late == .responded, "the launcher shows up late: the reveal ends without a second press")
+        check(
+            env.axPresses == 0 && env.clicks.isEmpty && env.closedWaits.isEmpty,
+            "no AXPress, no click that would close it, nothing waited for")
+    }
+    do {
+        let env = ScriptedEnvironment()
+        guard case .nothingShown(let snapshot) = ItemPresser.runInPlace(item, env: env) else {
+            return check(false, "nothing within the open timeout")
+        }
+        env.shownScript = { _ in .responded }
+        env.drawn = nil
+        env.covered = true
+        check(
+            ItemPresser.run(item, preferred: .accessibility, after: snapshot, env: env) == .responded,
+            "a late launcher that covers the revealed icon still counts as opened")
+    }
+    do {
+        let env = ScriptedEnvironment()
+        env.drawn = nil
+        env.covered = true
+        check(
+            ItemPresser.run(item, preferred: .accessibility, env: env) == .covered,
+            "a window lies over the revealed icon: covered, not 'not drawn'")
+        check(env.axPresses == 0 && env.clicks.isEmpty, "and it is never pressed or clicked")
+    }
+
+    section("ItemHit")
+    do {
+        var asked = false
+        let inWindow = { () -> Bool in
+            asked = true
+            return true
+        }
+        check(ItemHit(isItem: true, isAgent: false, isInWindow: inWindow) == .item, "the item itself")
+        check(!asked, "the item needs no window check")
+        check(
+            ItemHit(isItem: false, isAgent: false, isInWindow: { true }) == .window,
+            "an element of an app's window over the icon (Claude's Quick Entry)")
+        check(
+            ItemHit(isItem: false, isAgent: false, isInWindow: { false }) == .other,
+            "the front app's menu bar at a not yet drawn icon's spot is in no window")
+        asked = false
+        check(
+            ItemHit(isItem: false, isAgent: true, isInWindow: inWindow) == .other && !asked,
+            "MenuBarAgent's own window (a neighbour at the old spot) is not a covering window")
+    }
+
+    section("DrawWatch")
+    do {
+        let a = CGRect(x: 1083, y: 4, width: 42, height: 26)
+        let b = CGRect(x: 1040, y: 4, width: 42, height: 26)
+        var watch = DrawWatch()
+        check(!watch.read(.item(a)) && !watch.read(.item(a)) && watch.read(.item(a)), "drawn after three equal reads")
+
+        watch = DrawWatch()
+        _ = watch.read(.covered(a))
+        _ = watch.read(.covered(a))
+        check(!watch.isCovered, "two covered reads are not enough")
+        check(!watch.read(.covered(a)) && watch.isCovered, "three covered reads at one place: covered, never drawn")
+
+        _ = watch.read(.item(a))
+        check(!watch.isCovered, "the window went away: no longer covered")
+        check(!watch.read(.item(a)), "and drawing counts from the first uncovered read")
+
+        watch = DrawWatch()
+        _ = watch.read(.covered(a))
+        _ = watch.read(.covered(b))
+        _ = watch.read(.covered(a))
+        check(!watch.isCovered, "an icon still moving under the window is not settled as covered")
+
+        watch = DrawWatch()
+        _ = watch.read(.covered(a))
+        _ = watch.read(.covered(a))
+        _ = watch.read(.covered(a))
+        _ = watch.read(.missing)
+        check(!watch.isCovered, "a look that finds nothing starts over")
+    }
+
+    section("MenuBarGeometry.isPressResponse")
+    do {
+        let bar = CGRect(x: 0, y: 0, width: 1512, height: 33)
+        let external = CGRect(x: 1512, y: -200, width: 2560, height: 24)
+        let bars = [bar, external]
+        let cursor = 2_147_483_630
+        func answers(_ frame: CGRect, layer: Int, alpha: Double = 1, bars: [CGRect] = bars) -> Bool {
+            MenuBarGeometry.isPressResponse(frame, layer: layer, alpha: alpha, menuBars: bars, cursorLevel: cursor)
+        }
+        check(
+            answers(CGRect(x: 0, y: 0, width: 1512, height: 982), layer: 1000),
+            "Claude's Quick Entry: a level-1000 window covering the display (measured on 27.3)")
+        check(
+            answers(CGRect(x: 456, y: 300, width: 600, height: 120), layer: 101),
+            "a pop-up level panel in the middle of the screen")
+        check(
+            answers(CGRect(x: 2500, y: 100, width: 600, height: 120), layer: 101),
+            "a pop-up level panel on an external display")
+        check(
+            !answers(CGRect(x: 456, y: 300, width: 600, height: 400), layer: 3),
+            "a floating utility panel is not an answer: it comes back whenever the app is activated")
+        check(
+            !answers(CGRect(x: 456, y: 300, width: 600, height: 400), layer: 0),
+            "a normal window is not an answer (the app coming to the front is checked apart)")
+        check(
+            !answers(CGRect(x: 0, y: 0, width: 1512, height: 982), layer: cursor),
+            "nothing at the cursor's level or above")
+        check(
+            !answers(CGRect(x: 0, y: 0, width: 1512, height: 982), layer: 1000, alpha: 0.01),
+            "a nearly transparent overlay shows nothing")
+        check(!answers(CGRect(x: 700, y: 300, width: 1, height: 1), layer: 101), "a 1 by 1 point window shows nothing")
+        check(
+            !answers(CGRect(x: 1083, y: 4, width: 42, height: 26), layer: 101),
+            "a window inside the menu bar (an item of its own) is not an answer")
+        check(
+            answers(CGRect(x: 0, y: 0, width: 1512, height: 982), layer: 3),
+            "a floating window covering the bar counts: it appeared with the press")
     }
 
     section("MenuBarGeometry.isShownWindow")

@@ -24,9 +24,9 @@ func switchPlanTests() {
         check(p.writes, "the plan writes")
         let none = plan([entry("a", false)], ledger: ["a": .off], wanted: ["a"])
         check(!none.writes && none.pending == SwitchLedger(["a": .off]), "already off and ours: nothing to write")
-        let revealed = plan([entry("a", false)], ledger: ["a": .off], wanted: [])
-        check(revealed.turnOn == ["a"], "no longer wanted (shown or revealed): switched back on")
-        check(revealed.pending == SwitchLedger(["a": .turningOn]), "recorded as turning on before the write")
+        let unwanted = plan([entry("a", false)], ledger: ["a": .off], wanted: [])
+        check(unwanted.turnOn == ["a"], "no longer wanted (shown or lent): switched back on")
+        check(unwanted.pending == SwitchLedger(["a": .turningOn]), "recorded as turning on before the write")
     }
 
     section("SwitchPlan: reconcile, ledger turningOff")
@@ -128,7 +128,7 @@ func switchPlanTests() {
         let manual = plan([entry("a", false)], ledger: ["a": .released], wanted: [], source: .settings)
         check(!manual.writes && manual.pending.isEmpty, "a manual off ends the watch")
         let loan = plan([entry("a", false)], ledger: ["a": .released], wanted: [], lend: ["a"], source: .settings)
-        check(loan.lent == ["a"] && loan.pending.isEmpty, "a reveal during a manual off borrows the user's switch")
+        check(loan.lent == ["a"] && loan.pending.isEmpty, "a loan during a manual off borrows the user's switch")
         let staleWanted = plan([entry("a", false)], ledger: ["a": .released], wanted: ["a"])
         check(
             staleWanted.pending == SwitchLedger(["a": .off]) && !staleWanted.writes,
@@ -193,20 +193,20 @@ func switchPlanTests() {
         check(alone.coveredKeys == ["a", "b"], "and those are what the hidden set must cover")
     }
 
-    section("SwitchPlan: a reveal lends the user's own switch")
+    section("SwitchPlan: a loan of the user's own switch")
     do {
         let lend = plan([entry("u", false)], wanted: [], lend: ["u"])
-        check(lend.turnOn == ["u"] && lend.lent == ["u"], "revealing an app the user switched off: on, and lent")
+        check(lend.turnOn == ["u"] && lend.lent == ["u"], "lending to an app the user switched off: on, and lent")
         check(lend.pending.isEmpty, "not recorded")
         let during = plan([entry("u", true)], wanted: [], lend: ["u"], relock: ["u"])
-        check(during.stillLent == ["u"] && during.relock.isEmpty && !during.writes, "while revealed: still lent")
+        check(during.stillLent == ["u"] && during.relock.isEmpty && !during.writes, "while open: still lent")
         let end = plan([entry("u", true)], wanted: ["u"], relock: ["u"])
-        check(end.turnOff == ["u"] && end.relock == ["u"], "the reveal ends: switched back off")
+        check(end.turnOff == ["u"] && end.relock == ["u"], "the loan ends: switched back off")
         check(end.pending.isEmpty, "and still not recorded, so a restore never switches it on")
         let shown = plan([entry("u", true)], wanted: [], forceOn: ["u"], relock: ["u"])
         check(shown.relock.isEmpty && shown.stillLent.isEmpty, "shown in CapyBar meanwhile: on, and the user's")
         let ours = plan([entry("o", false)], ledger: ["o": .off], wanted: [], lend: ["o"])
-        check(ours.turnOn == ["o"] && ours.lent.isEmpty, "revealing CapyBar's own switch: not lent")
+        check(ours.turnOn == ["o"] && ours.lent.isEmpty, "CapyBar's own switch: switched on, not lent")
         let offAlready = plan([entry("u", false)], wanted: ["u"], relock: ["u"])
         check(offAlready.relock.isEmpty && offAlready.stillLent.isEmpty && !offAlready.writes, "already off: done")
     }

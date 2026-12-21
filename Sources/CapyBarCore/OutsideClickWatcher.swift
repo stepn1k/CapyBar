@@ -2,7 +2,7 @@ import AppKit
 
 /// Delivers mouse-down locations, in screen coordinates (AppKit's, origin bottom left).
 @MainActor
-public protocol ClickSource: AnyObject {
+package protocol ClickSource: AnyObject {
     func startWatching(_ handler: @escaping @MainActor (CGPoint) -> Void) -> AnyObject
     func stopWatching(_ token: AnyObject)
 }
@@ -12,7 +12,7 @@ public protocol ClickSource: AnyObject {
 /// hold (macOS may decline the activation, and clicking another menu bar item doesn't
 /// change the active app), so clicks outside are watched directly as well.
 @MainActor
-public final class OutsideClickWatcher {
+package final class OutsideClickWatcher {
 
     private let source: ClickSource
     /// Areas where a click is not "outside": the panel itself and our menu bar icon,
@@ -21,9 +21,9 @@ public final class OutsideClickWatcher {
     private let onOutsideClick: () -> Void
     private var token: AnyObject?
 
-    public var isWatching: Bool { token != nil }
+    package var isWatching: Bool { token != nil }
 
-    public init(
+    package init(
         source: ClickSource = SystemClickSource(),
         insideFrames: @escaping () -> [CGRect],
         onOutsideClick: @escaping () -> Void
@@ -33,18 +33,18 @@ public final class OutsideClickWatcher {
         self.onOutsideClick = onOutsideClick
     }
 
-    public func start() {
+    package func start() {
         guard token == nil else { return }
         token = source.startWatching { [weak self] point in self?.clicked(at: point) }
     }
 
-    public func stop() {
+    package func stop() {
         guard let token else { return }
         self.token = nil
         source.stopWatching(token)
     }
 
-    public static func isOutside(_ point: CGPoint, of frames: [CGRect]) -> Bool {
+    package static func isOutside(_ point: CGPoint, of frames: [CGRect]) -> Bool {
         !frames.contains { $0.contains(point) }
     }
 
@@ -59,7 +59,7 @@ public final class OutsideClickWatcher {
 /// Real clicks: a global monitor for clicks in other apps (and the menu bar), plus a
 /// local one for clicks in our own windows. Mouse monitors need no extra permission.
 @MainActor
-public final class SystemClickSource: ClickSource {
+package final class SystemClickSource: ClickSource {
 
     private final class Monitors {
         let tokens: [Any]
@@ -68,9 +68,9 @@ public final class SystemClickSource: ClickSource {
 
     private static let mask: NSEvent.EventTypeMask = [.leftMouseDown, .rightMouseDown, .otherMouseDown]
 
-    public nonisolated init() {}
+    package nonisolated init() {}
 
-    public func startWatching(_ handler: @escaping @MainActor (CGPoint) -> Void) -> AnyObject {
+    package func startWatching(_ handler: @escaping @MainActor (CGPoint) -> Void) -> AnyObject {
         // Monitors run on the main thread.
         let global = NSEvent.addGlobalMonitorForEvents(matching: Self.mask) { _ in
             MainActor.assumeIsolated { handler(NSEvent.mouseLocation) }
@@ -82,7 +82,7 @@ public final class SystemClickSource: ClickSource {
         return Monitors([global, local].compactMap { $0 })
     }
 
-    public func stopWatching(_ token: AnyObject) {
+    package func stopWatching(_ token: AnyObject) {
         guard let monitors = token as? Monitors else { return }
         monitors.tokens.forEach(NSEvent.removeMonitor)
     }

@@ -11,9 +11,9 @@ private let logger = Log.logger("reconcile")
 /// flip a switch in System Settings. Each event schedules one-shot rechecks; the caller's
 /// `reconcile` reads the list and writes only what differs. No repeating timer.
 @MainActor
-public final class SwitchKeeper {
+package final class SwitchKeeper {
 
-    public enum Trigger: String, Sendable, CaseIterable {
+    package enum Trigger: String, Sendable, CaseIterable {
         /// CapyBar started (run at once with `reconcileNow`).
         case launch
         /// The list file changed: another writer, System Settings or MenuBarAgent.
@@ -27,28 +27,19 @@ public final class SwitchKeeper {
         case sessionActivated
     }
 
-    public struct Policy: Sendable {
-        /// One-shot rechecks after each trigger, counted from the trigger.
-        public var delays: [Trigger: [Duration]]
-
-        public init(delays: [Trigger: [Duration]]) {
-            self.delays = delays
-        }
-
-        public static let standard = Policy(delays: [
-            .listChanged: [.milliseconds(300)],
-            .appLaunched: [.seconds(1), .seconds(3), .seconds(10)],
-            .agentRestarted: [.seconds(1), .seconds(3)],
-            .woke: [.seconds(2)],
-            .sessionActivated: [.seconds(1)],
-        ])
-    }
+    /// One-shot rechecks after each trigger, counted from the trigger.
+    package static let delays: [Trigger: [Duration]] = [
+        .listChanged: [.milliseconds(300)],
+        .appLaunched: [.seconds(1), .seconds(3), .seconds(10)],
+        .agentRestarted: [.seconds(1), .seconds(3)],
+        .woke: [.seconds(2)],
+        .sessionActivated: [.seconds(1)],
+    ]
 
     /// Checks the list. `isLast` is true on a trigger's last recheck: an app still unlisted
     /// then is reported to the user.
-    public typealias Reconcile = @MainActor (_ trigger: Trigger, _ isLast: Bool) -> Void
+    package typealias Reconcile = @MainActor (_ trigger: Trigger, _ isLast: Bool) -> Void
 
-    private let policy: Policy
     private let scheduler: any OneShotScheduler
     /// False while paused, not ready, or with nothing hidden: then nothing is rechecked.
     private let isWanted: @MainActor () -> Bool
@@ -56,27 +47,23 @@ public final class SwitchKeeper {
     /// stop once none is.
     private let hasUnlisted: @MainActor () -> Bool
     private let reconcile: Reconcile
-    /// Rechecks still waiting, per trigger, by their index in the policy's delays.
+    /// Rechecks still waiting, per trigger, by their index in the trigger's delays.
     private var waiting: [Trigger: [Int: ScheduledAction]] = [:]
 
-    public convenience init(
+    package convenience init(
         isWanted: @escaping @MainActor () -> Bool,
         hasUnlisted: @escaping @MainActor () -> Bool,
         reconcile: @escaping Reconcile
     ) {
-        self.init(
-            policy: .standard, scheduler: TaskScheduler(), isWanted: isWanted, hasUnlisted: hasUnlisted,
-            reconcile: reconcile)
+        self.init(scheduler: TaskScheduler(), isWanted: isWanted, hasUnlisted: hasUnlisted, reconcile: reconcile)
     }
 
     package init(
-        policy: Policy,
         scheduler: any OneShotScheduler,
         isWanted: @escaping @MainActor () -> Bool,
         hasUnlisted: @escaping @MainActor () -> Bool,
         reconcile: @escaping Reconcile
     ) {
-        self.policy = policy
         self.scheduler = scheduler
         self.isWanted = isWanted
         self.hasUnlisted = hasUnlisted
@@ -85,10 +72,10 @@ public final class SwitchKeeper {
 
     /// Schedules the trigger's rechecks, replacing those still waiting for the same
     /// trigger. Other triggers' rechecks stay.
-    public func trigger(_ trigger: Trigger) {
+    package func trigger(_ trigger: Trigger) {
         cancel(trigger)
         guard isWanted() else { return skipped(trigger) }
-        let delays = policy.delays[trigger] ?? []
+        let delays = Self.delays[trigger] ?? []
         guard !delays.isEmpty else { return reconcileNow(trigger) }
         logger.info(
             "\(trigger.rawValue, privacy: .public): recheck scheduled \(LogEvent.reconcileScheduled.tag("trigger=\(trigger.rawValue)"), privacy: .public)"
@@ -104,12 +91,12 @@ public final class SwitchKeeper {
 
     /// Checks the list now (at launch), whether or not hiding is wanted: the
     /// caller's reconcile then switches back on what is no longer wanted.
-    public func reconcileNow(_ trigger: Trigger) {
+    package func reconcileNow(_ trigger: Trigger) {
         run(trigger, isLast: true)
     }
 
     /// Drops every waiting recheck, for example when hiding is paused or CapyBar quits.
-    public func cancel() {
+    package func cancel() {
         for trigger in Array(waiting.keys) { cancel(trigger) }
     }
 

@@ -1,13 +1,13 @@
 import Foundation
 
 /// A VPN set up in System Settings, as SystemConfiguration describes it.
-public struct VPNService: Equatable, Sendable {
-    public var name: String
+package struct VPNService: Equatable, Sendable {
+    package var name: String
     /// The Network Extension that runs it, for VPN apps; nil for VPNs built into macOS.
-    public var providerBundleID: String?
-    public var isConnected: Bool
+    package var providerBundleID: String?
+    package var isConnected: Bool
 
-    public init(name: String, providerBundleID: String? = nil, isConnected: Bool) {
+    package init(name: String, providerBundleID: String? = nil, isConnected: Bool) {
         self.name = name
         self.providerBundleID = providerBundleID
         self.isConnected = isConnected
@@ -16,14 +16,14 @@ public struct VPNService: Equatable, Sendable {
 
 /// What the network looks like right now. Read from the System Configuration dynamic
 /// store by `NetworkWatch`; built by hand in tests.
-public struct NetworkSnapshot: Equatable, Sendable {
+package struct NetworkSnapshot: Equatable, Sendable {
     /// The interface that carries the default route.
-    public var primaryInterface: String?
+    package var primaryInterface: String?
     /// Interface name to its IPv4 addresses.
-    public var ipv4: [String: [String]]
-    public var services: [VPNService]
+    package var ipv4: [String: [String]]
+    package var services: [VPNService]
 
-    public init(primaryInterface: String? = nil, ipv4: [String: [String]] = [:], services: [VPNService] = []) {
+    package init(primaryInterface: String? = nil, ipv4: [String: [String]] = [:], services: [VPNService] = []) {
         self.primaryInterface = primaryInterface
         self.ipv4 = ipv4
         self.services = services
@@ -32,20 +32,20 @@ public struct NetworkSnapshot: Equatable, Sendable {
 
 /// What CapyBar shows about the VPN: a shield on the capybara while one is connected,
 /// and a row in the panel that opens the VPN app's menu.
-public struct VPNStatus: Equatable, Sendable {
-    public var isConnected: Bool
-    public var name: String
+package struct VPNStatus: Equatable, Sendable {
+    package var isConnected: Bool
+    package var name: String
     /// The installed app whose menu bar icon controls this VPN, when one is known.
-    public var appBundleID: String?
+    package var appBundleID: String?
 
-    public init(isConnected: Bool, name: String, appBundleID: String? = nil) {
+    package init(isConnected: Bool, name: String, appBundleID: String? = nil) {
         self.isConnected = isConnected
         self.name = name
         self.appBundleID = appBundleID
     }
 
     /// The name used for a tunnel that no VPN in System Settings owns.
-    public static let unnamed = "VPN"
+    package static let unnamed = "VPN"
 
     private static let tunnelPrefixes = ["utun", "ipsec", "ppp", "tun", "tap", "wg"]
 
@@ -58,7 +58,7 @@ public struct VPNStatus: Equatable, Sendable {
     /// app is installed is shown as off, so its menu is one click away.
     ///
     /// - Parameter isApp: whether an app with this bundle ID is installed.
-    public static func evaluate(_ network: NetworkSnapshot, isApp: (String) -> Bool) -> VPNStatus? {
+    package static func evaluate(_ network: NetworkSnapshot, isApp: (String) -> Bool) -> VPNStatus? {
         func status(_ service: VPNService, connected: Bool) -> VPNStatus {
             VPNStatus(
                 isConnected: connected, name: service.name,
@@ -94,7 +94,7 @@ public struct VPNStatus: Equatable, Sendable {
     /// (`toggle.vpn.extension-tunnel` in `toggle.vpn`), so the app is found by dropping
     /// the last parts until an installed app matches. One part alone (`com`) is never an
     /// app ID worth trusting.
-    public static func appBundleID(forProvider provider: String, isApp: (String) -> Bool) -> String? {
+    package static func appBundleID(forProvider provider: String, isApp: (String) -> Bool) -> String? {
         var parts = provider.split(separator: ".", omittingEmptySubsequences: false)
         guard !parts.contains(where: \.isEmpty) else { return nil }
         while parts.count >= 2 {

@@ -9,7 +9,7 @@ private let logger = Log.logger("network")
 /// connection reports its own status changes, so nothing polls. Reads local network
 /// state only; it sends nothing anywhere and needs no permission.
 @MainActor
-public final class NetworkWatch {
+package final class NetworkWatch {
 
     /// A VPN connecting or disconnecting changes at least one of these. Every key
     /// `snapshot` reads is covered, so the VPN shown follows each change it depends on,
@@ -34,12 +34,12 @@ public final class NetworkWatch {
     private var connections: [String: SCNetworkConnection] = [:]
     private let onChange: @MainActor (NetworkSnapshot) -> Void
 
-    public init(onChange: @escaping @MainActor (NetworkSnapshot) -> Void) {
+    package init(onChange: @escaping @MainActor (NetworkSnapshot) -> Void) {
         self.onChange = onChange
     }
 
     /// Starts watching and reports the current state at once.
-    public func start() {
+    package func start() {
         guard store == nil else { return }
         var context = SCDynamicStoreContext(
             version: 0, info: Unmanaged.passUnretained(self).toOpaque(), retain: nil, release: nil,
@@ -65,7 +65,7 @@ public final class NetworkWatch {
     }
 
     /// Must be called before the watch goes away: the store holds an unretained pointer.
-    public func stop() {
+    package func stop() {
         guard let store else { return }
         SCDynamicStoreSetDispatchQueue(store, nil)
         self.store = nil

@@ -20,20 +20,20 @@ import Foundation
 /// the entries listing it as an item location. One entry can switch several processes.
 ///
 /// Everything here is pure; reading and writing the list is `AllowListStore`'s.
-public enum TrackedApplications {
-    public static let key = "trackedApplications"
+package enum TrackedApplications {
+    package static let key = "trackedApplications"
 
     /// An entry keyed by a bundle ID. Entries with other key shapes (location-based ones)
     /// are valid but never switched, so they are not listed.
-    public struct Entry: Equatable, Sendable {
+    package struct Entry: Equatable, Sendable {
         /// The app the entry is keyed by, the one System Settings shows.
-        public let bundleID: String
-        public let isAllowed: Bool
+        package let bundleID: String
+        package let isAllowed: Bool
         /// Bundle IDs among `menuItemLocations`: the processes whose items the entry
         /// switches. Locations given as a binary path are left out.
-        public let itemBundleIDs: [String]
+        package let itemBundleIDs: [String]
 
-        public init(bundleID: String, isAllowed: Bool, itemBundleIDs: [String] = []) {
+        package init(bundleID: String, isAllowed: Bool, itemBundleIDs: [String] = []) {
             self.bundleID = bundleID
             self.isAllowed = isAllowed
             self.itemBundleIDs = itemBundleIDs
@@ -81,7 +81,7 @@ public enum TrackedApplications {
     }
 
     /// Why a value is not a list CapyBar understands. Any of these turns hiding off.
-    public enum FormatError: Error, Equatable, Sendable, CustomStringConvertible {
+    package enum FormatError: Error, Equatable, Sendable, CustomStringConvertible {
         case notData
         /// The data does not decode as a property list.
         case unreadable
@@ -92,7 +92,7 @@ public enum TrackedApplications {
         /// An entry without a Boolean `isAllowed` (missing, or a number instead).
         case noIsAllowed(index: Int)
 
-        public var description: String {
+        package var description: String {
             switch self {
             case .notData: "\(TrackedApplications.key) is not data"
             case .unreadable: "\(TrackedApplications.key) is not a property list"
@@ -138,13 +138,13 @@ public enum TrackedApplications {
     // MARK: - Which entry switches what
 
     /// Leave Apple's entries, CapyBar's own and keys the ledger cannot store untouched.
-    public static func isProtected(_ key: String, ownBundleID own: String) -> Bool {
+    package static func isProtected(_ key: String, ownBundleID own: String) -> Bool {
         !Preferences.isValidBundleID(key) || key == own || Allowlist.isAppleProcess(key)
     }
 
     /// Keys listed more than once whose entries disagree on `isAllowed`. Such a key is never
     /// switched: which entry MenuBarAgent goes by is unknown, so its icon stays as it is.
-    public static func ambiguousKeys(in entries: [Entry]) -> Set<String> {
+    package static func ambiguousKeys(in entries: [Entry]) -> Set<String> {
         var seen: [String: Bool] = [:]
         var ambiguous: Set<String> = []
         for entry in entries {
@@ -157,7 +157,7 @@ public enum TrackedApplications {
     /// The keys of the entries that switch the items of `bundleID`: its own, or, with none,
     /// those of the apps listing it as an item location (the app it is a helper of). Protected
     /// and ambiguous keys are left out; empty means CapyBar can't switch the app.
-    public static func switching(_ bundleID: String, in entries: [Entry], ownBundleID own: String) -> Set<String> {
+    package static func switching(_ bundleID: String, in entries: [Entry], ownBundleID own: String) -> Set<String> {
         let keyed = entries.filter { $0.bundleID == bundleID }
         let matching = keyed.isEmpty ? entries.filter { $0.itemBundleIDs.contains(bundleID) } : keyed
         let ambiguous = ambiguousKeys(in: entries)
@@ -168,7 +168,7 @@ public enum TrackedApplications {
     /// The other apps and helpers whose items go with those of `bundleID`: switching it
     /// switches them too. An app listed there that has an entry of its own goes by that one,
     /// so it does not share.
-    public static func sharing(_ bundleID: String, in entries: [Entry], ownBundleID own: String) -> Set<String> {
+    package static func sharing(_ bundleID: String, in entries: [Entry], ownBundleID own: String) -> Set<String> {
         var shared = itemBundleIDs(ofKeys: switching(bundleID, in: entries, ownBundleID: own), in: entries)
         shared.remove(bundleID)
         return shared
@@ -177,7 +177,7 @@ public enum TrackedApplications {
     /// The app whose row stands for `bundleID` in the app list: one switch, one row, as in
     /// System Settings › Menu Bar. A helper that only one entry switches goes under that
     /// entry's app (Docker Desktop under Docker); every other app is its own row.
-    public static func row(of bundleID: String, in entries: [Entry], ownBundleID own: String) -> String {
+    package static func row(of bundleID: String, in entries: [Entry], ownBundleID own: String) -> String {
         let keys = switching(bundleID, in: entries, ownBundleID: own)
         guard keys.count == 1, let key = keys.first else { return bundleID }
         return key
@@ -185,7 +185,7 @@ public enum TrackedApplications {
 
     /// The bundle IDs whose items the entries with `keys` switch: the keys themselves plus the
     /// item locations that have no entry of their own.
-    public static func itemBundleIDs(ofKeys keys: Set<String>, in entries: [Entry]) -> Set<String> {
+    package static func itemBundleIDs(ofKeys keys: Set<String>, in entries: [Entry]) -> Set<String> {
         let listed = Set(entries.map(\.bundleID))
         var ids = keys
         for entry in entries where keys.contains(entry.bundleID) {
@@ -195,7 +195,7 @@ public enum TrackedApplications {
     }
 
     /// Whether the entries with `key` are allowed: nil if there is none, or they disagree.
-    public static func state(of key: String, in entries: [Entry]) -> Bool? {
+    package static func state(of key: String, in entries: [Entry]) -> Bool? {
         let values = Set(entries.filter { $0.bundleID == key }.map(\.isAllowed))
         return values.count == 1 ? values.first : nil
     }

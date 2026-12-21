@@ -17,7 +17,7 @@
     </picture>
   </a>
   <br>
-  <sub>0.5 MB. Smaller than the GIF below.</sub>
+  <sub>0.6 MB. Smaller than the GIF below.</sub>
 </p>
 
 <p align="center">

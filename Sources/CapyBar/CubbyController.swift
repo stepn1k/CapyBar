@@ -26,7 +26,7 @@ final class CubbyController {
         /// so clicking it launches the app instead.
         let item: MenuBarItem?
         /// Set for a hidden app that runs but whose icons the scan did not find (see
-        /// `Allowlist.needsUnscannedEntry`). Clicking it reveals the app first and looks
+        /// `Allowlist.needsUnscannedEntry`). Clicking it lends the app its switch first and looks
         /// for its icon then.
         var pid: pid_t? = nil
         let title: String
@@ -43,9 +43,9 @@ final class CubbyController {
     /// Candidates are dropped right after the last check.
     static let candidateLifetime: Duration = .seconds(11)
     static let launchDebounce: Duration = .milliseconds(500)
-    /// How long a revealed app that was never laid out may take to publish its icons:
-    /// MenuBarAgent applies the switched-on entry within about a second first.
-    static let revealTimeout: TimeInterval = 2.5
+    /// How long an app lent its switch that was never laid out may take to publish its icons:
+    /// MenuBarAgent applies the switched-on entry first.
+    static let lendTimeout = MenuBarAgentWatch.applyTimeout
     /// A click on an icon that fails this soon brings the panel back with the reason.
     /// Later, the user has likely moved on, and the reason waits for the next opening.
     static let failureReopenWindow: Duration = .seconds(5)
@@ -449,8 +449,8 @@ final class CubbyController {
     /// Settings rows stay under the pointer until this panel closes.
     @ObservationIgnored private var shownRows = ShownRows()
     /// Pause hiding for the group, but only the clicked app can borrow a user's switch.
-    @ObservationIgnored private var revealSession: (target: String, group: Set<String>)?
-    private var revealed: Set<String> { revealSession?.group ?? [] }
+    @ObservationIgnored private var loan: (target: String, group: Set<String>)?
+    private var lentGroup: Set<String> { loan?.group ?? [] }
     /// Hidden apps MenuBarAgent hasn't listed yet: their icons still show until it does.
     @ObservationIgnored private var unlisted: Set<String> = []
     @ObservationIgnored private var runningObservation: NSKeyValueObservation?
@@ -462,9 +462,9 @@ final class CubbyController {
     @ObservationIgnored private var known: Set<String> = []
     /// In-memory copy of `prefs.iconless`.
     @ObservationIgnored private var iconless: Set<String>
-    /// Waits for a revealed app's icons; separate from `scanQueue` so a scan opened
+    /// Waits for a lent app's icons; separate from `scanQueue` so a scan opened
     /// meanwhile does not queue behind it.
-    @ObservationIgnored private let revealQueue = DispatchQueue(label: "app.capybar.reveal", qos: .userInitiated)
+    @ObservationIgnored private let lendQueue = DispatchQueue(label: "app.capybar.lend", qos: .userInitiated)
     @ObservationIgnored private var runningCheckScheduled = false
     /// When the user last clicked an icon in the panel.
     @ObservationIgnored private var lastClick = ContinuousClock.Instant.now
@@ -668,7 +668,7 @@ final class CubbyController {
 
     // MARK: - Who flipped a switch
 
-    private static let systemSettingsID = "com.apple.systempreferences"
+    nonisolated private static let systemSettingsID = "com.apple.systempreferences"
     /// How long after System Settings leaves the front a switched-on entry still counts as
     /// the user's.
     private static let settingsGrace: Duration = .seconds(5)
@@ -735,23 +735,16 @@ final class CubbyController {
     func iconsNotBack(_ running: [String: Set<pid_t>]) async -> Set<String> {
         guard !running.isEmpty else { return [] }
         try? await Task.sleep(for: MenuBarStall.checkDelay)
-        let queue = scanQueue
-        let verdict = await withCheckedContinuation { continuation in
-            queue.async { continuation.resume(returning: Self.checkShown(running)) }
-        }
-        guard case .checked(let shown, let missing) = verdict else { return [] }
+        guard case .checked(let shown, let missing) = await checkShownOffMain(running) else { return [] }
         switches.confirmShown(shown)
         guard !missing.isEmpty else { return [] }
-        logger.error(
-            "switched-on icons didn’t come back \(LogEvent.menuBarNotShown.tag("n=\(missing.count)"), privacy: .public)"
-        )
+        logIconsNotBack(missing.count)
         return missing
     }
 
     /// At Quit, from the alert's button: the user chose to restart the menu bar.
     func restartMenuBarBeforeQuitting() {
-        guard let pid = MenuBarAgentWatch.currentPID(), pid > 0 else { return }
-        let ok = kill(pid, SIGTERM) == 0
+        let ok = MenuBarAgentWatch.restart() != nil
         logger.info("menu bar restarted at quit \(LogEvent.menuBarRestart.tag("ok=\(ok)"), privacy: .public)")
     }
 
@@ -800,8 +793,7 @@ final class CubbyController {
         } else if NSRunningApplication.runningApplications(withBundleIdentifier: bundleID).isEmpty {
             launch(bundleID)
         } else {
-            reportFailure(
-                .app(bundleID: bundleID, text: "Couldn’t find the menu bar icon of \(Self.appName(bundleID))."))
+            reportFailure(.iconNotFound(bundleID: bundleID, name: Self.appName(bundleID)))
         }
     }
 
@@ -926,7 +918,7 @@ final class CubbyController {
     /// Apps that may come to the front while the user adds CapyBar, without ending it:
     /// System Settings and the password or Touch ID prompts it brings up.
     nonisolated private static let addingAccessApps: Set<String> = [
-        "com.apple.systempreferences", "com.apple.SecurityAgent", "com.apple.LocalAuthentication.UIAgent",
+        systemSettingsID, "com.apple.SecurityAgent", "com.apple.LocalAuthentication.UIAgent",
         "com.apple.accessibility.universalAccessAuthWarn",
     ]
 
@@ -953,7 +945,7 @@ final class CubbyController {
             center.addObserver(forName: NSWorkspace.didTerminateApplicationNotification, object: nil, queue: .main) {
                 [weak self] note in
                 let app = note.userInfo?[NSWorkspace.applicationUserInfoKey] as? NSRunningApplication
-                guard app?.bundleIdentifier == "com.apple.systempreferences" else { return }
+                guard app?.bundleIdentifier == Self.systemSettingsID else { return }
                 // Back to the button: the steps stay, nothing waits any more.
                 Task { @MainActor [weak self] in
                     guard let self, isAddingAccess else { return }
@@ -1128,7 +1120,7 @@ final class CubbyController {
 
     /// Brings the list in line with what CapyBar wants now, with at most one
     /// write (see `MenuBarSwitches.apply`). Level-triggered: it works from the current
-    /// state (hidden, revealed, paused, trust), so calling it again is always safe.
+    /// state (hidden, lent, paused, trust), so calling it again is always safe.
     private func apply(toggle: (id: String, hide: Bool)? = nil) {
         guard !isShuttingDown else { return }
         guard !otherCopyRunning else {
@@ -1139,7 +1131,7 @@ final class CubbyController {
         }
         var next = hidden
         let outcome = switches.reconcile(
-            hidden: &next, hiding: wantsHiding, reveal: revealSession, toggle: toggle, settingsActive: settingsActive)
+            hidden: &next, hiding: wantsHiding, loan: loan, toggle: toggle, settingsActive: settingsActive)
         // A newly listed app or a fresh hide gets another chance after a missed icon.
         let recovered = clearIconless(outcome.covered.union(next.subtracting(hidden)))
         if hidden != next || recovered {
@@ -1263,7 +1255,7 @@ final class CubbyController {
         }
         known.formUnion(fresh)
         prefs.known = known
-        guard isTrusted || MenuBarScanner.isTrusted, !candidates.isEmpty else { return }
+        guard isTrusted || AccessibilityTrust.isTrusted, !candidates.isEmpty else { return }
         let expiry = ContinuousClock.now + Self.candidateLifetime
         for id in candidates { autoHideCandidates[id] = expiry }
         for delay in Self.newAppChecks {
@@ -1342,7 +1334,7 @@ final class CubbyController {
         guard isTrusted, wantsHiding, listStatus == .ready else { return }
         // Only what is still switched off: an app shown again meanwhile isn't a stall.
         let keys = keys.intersection(switches.switchedOffKeys)
-        let expectedIDs = switches.itemBundleIDs(ofKeys: keys).subtracting(revealed)
+        let expectedIDs = switches.itemBundleIDs(ofKeys: keys).subtracting(lentGroup)
         let unlistedIDs = reportsUnlisted ? unlistedRunning : []
         var expectedGone: [pid_t: String] = [:]
         var unlistedPIDs: [pid_t: String] = [:]
@@ -1373,7 +1365,7 @@ final class CubbyController {
         guard stallChecks.isCurrent(generation), wantsHiding, listStatus == .ready else { return }
         switch verdict {
         case .fine:
-            // An absent icon may never have appeared during a failed reveal.
+            // An absent icon may never have appeared during a failed loan.
             // This says nothing about a pending return or a previously detected stall.
             if reportsUnlisted, case .unlisted = menuBarProblem { menuBarProblem = nil }
         case .stalled:
@@ -1402,9 +1394,22 @@ final class CubbyController {
         return switches.runningProcesses(ofKeys: keys, byID: byID)
     }
 
-    nonisolated private static func checkShown(_ running: [String: Set<pid_t>]) -> MenuBarStall.ShownVerdict {
-        MenuBarStall.evaluateShown(
-            expected: running, slots: MenuBarScanner.agentSlotPIDs(), publishes: MenuBarScanner.publishesItems(pid:))
+    /// Did the switched-on items come back? Read on `scanQueue`, off the main thread.
+    private func checkShownOffMain(_ running: [String: Set<pid_t>]) async -> MenuBarStall.ShownVerdict {
+        let queue = scanQueue
+        return await withCheckedContinuation { continuation in
+            queue.async {
+                continuation.resume(
+                    returning: MenuBarStall.evaluateShown(
+                        expected: running, slots: MenuBarScanner.agentSlotPIDs(),
+                        publishes: MenuBarScanner.publishesItems(pid:)))
+            }
+        }
+    }
+
+    private func logIconsNotBack(_ count: Int) {
+        logger.error(
+            "switched-on icons didn’t come back \(LogEvent.menuBarNotShown.tag("n=\(count)"), privacy: .public)")
     }
 
     /// About 1.5 s after switching entries back on: did their items come back? MenuBarAgent
@@ -1414,11 +1419,9 @@ final class CubbyController {
         guard isTrusted, listStatus == .ready, !isShuttingDown else { return }
         let running = runningProcesses(ofKeys: keys.intersection(switches.releasedKeys))
         guard !running.isEmpty else { return }
-        scanQueue.async { [weak self, running] in
-            let verdict = Self.checkShown(running)
-            Task { @MainActor [weak self] in
-                self?.shownChecked(verdict, generation: generation)
-            }
+        Task { [weak self] in
+            guard let verdict = await self?.checkShownOffMain(running) else { return }
+            self?.shownChecked(verdict, generation: generation)
         }
     }
 
@@ -1437,11 +1440,7 @@ final class CubbyController {
         pending.formIntersection(switches.releasedKeys)
         if !pending.isEmpty {
             menuBarProblem = .notShown(pending)
-            if !missing.isEmpty {
-                logger.error(
-                    "switched-on icons didn’t come back \(LogEvent.menuBarNotShown.tag("n=\(pending.count)"), privacy: .public)"
-                )
-            }
+            if !missing.isEmpty { logIconsNotBack(pending.count) }
         } else if isNotShown {
             menuBarProblem = nil
         }
@@ -1457,16 +1456,14 @@ final class CubbyController {
     /// bar blink, so CapyBar never does it by itself. launchd starts it again; the new one
     /// is noticed like any MenuBarAgent restart, which checks the list and the stall again.
     func restartMenuBar() {
-        guard menuBarProblem != nil, !isRestartingMenuBar, let pid = MenuBarAgentWatch.currentPID(), pid > 0
-        else { return }
-        isRestartingMenuBar = true
-        // Asked again right before: never signal a pid that was reused meanwhile.
-        guard MenuBarAgentWatch.currentPID() == pid, kill(pid, SIGTERM) == 0 else {
-            isRestartingMenuBar = false
+        guard menuBarProblem != nil, !isRestartingMenuBar else { return }
+        guard let pid = MenuBarAgentWatch.restart() else {
             logger.error("couldn’t restart the menu bar \(LogEvent.menuBarRestart.tag("ok=false"), privacy: .public)")
             return
         }
-        let checks: [Duration] = [.seconds(1), .seconds(3)]
+        isRestartingMenuBar = true
+        // Looked for on the schedule of the list rechecks after a MenuBarAgent restart.
+        let checks = SwitchKeeper.delays[.agentRestarted] ?? [.seconds(1), .seconds(3)]
         for (index, delay) in checks.enumerated() {
             Task { [weak self] in
                 try? await Task.sleep(for: delay)
@@ -1561,12 +1558,7 @@ final class CubbyController {
             }
         }
         for (bundleID, pid) in owners + hiddenRunning where entries[bundleID] == nil && bundleID != ownID {
-            let app = info[pid]
-            entries[bundleID] = AppEntry(
-                bundleID: bundleID,
-                name: app?.localizedName ?? bundleID,
-                icon: app?.icon
-            )
+            entries[bundleID] = AppEntry(info[pid], bundleID: bundleID)
         }
         for bundleID in hidden where entries[bundleID] == nil && bundleID != ownID {
             entries[bundleID] = Self.notRunningEntry(bundleID)
@@ -1588,10 +1580,9 @@ final class CubbyController {
         var ranked: [(key: (Int, Int), entry: PanelEntry)] = items.enumerated()
             .filter { hidden.contains($0.element.bundleID) }
             .map { offset, item in
-                let app = info[item.pid]
-                let name = app?.localizedName ?? item.bundleID
-                let title = item.label.map { $0 == name ? name : "\(name) — \($0)" } ?? name
-                let entry = PanelEntry(bundleID: item.bundleID, item: item, title: title, icon: app?.icon)
+                let app = AppEntry(info[item.pid], bundleID: item.bundleID)
+                let title = item.label.map { $0 == app.name ? app.name : "\(app.name) — \($0)" } ?? app.name
+                let entry = PanelEntry(bundleID: item.bundleID, item: item, title: title, icon: app.icon)
                 return ((rank(item.bundleID), offset), entry)
             }
         var listed = Set(items.map(\.bundleID))
@@ -1609,9 +1600,9 @@ final class CubbyController {
             .sorted { $0.processIdentifier < $1.processIdentifier }
         for (offset, app) in unscanned.enumerated() {
             guard let bundleID = app.bundleIdentifier, listed.insert(bundleID).inserted else { continue }
+            let named = AppEntry(app, bundleID: bundleID)
             let entry = PanelEntry(
-                bundleID: bundleID, item: nil, pid: app.processIdentifier,
-                title: app.localizedName ?? bundleID, icon: app.icon)
+                bundleID: bundleID, item: nil, pid: app.processIdentifier, title: named.name, icon: named.icon)
             ranked.append(((rank(bundleID), items.count + offset), entry))
         }
         if showsNotRunningApps {
@@ -1636,7 +1627,7 @@ final class CubbyController {
             if let existing = entries[row] {
                 entries[row]?.isRunning = existing.isRunning || entry.isRunning
             } else if let app = running.first(where: { $0.bundleIdentifier == row }) {
-                entries[row] = AppEntry(bundleID: row, name: app.localizedName ?? row, icon: app.icon)
+                entries[row] = AppEntry(app, bundleID: row)
             } else {
                 var outer = Self.notRunningEntry(row)
                 outer.isRunning = entry.isRunning
@@ -1690,32 +1681,32 @@ final class CubbyController {
         }
     }
 
-    /// A hidden app whose icon was never laid out: reveal it, wait until its status
+    /// A hidden app whose icon was never laid out: lend it its switch, wait until its status
     /// items show up in Accessibility, then open the first one like any other item.
     private func openUnscanned(bundleID: String, pid: pid_t, secondary: Bool) {
-        guard canReveal() else { return }
+        guard canLend() else { return }
         // The entry may be older than the last quit; never read another process's items
         // under this app's name.
         guard AppIdentity.isRunning(bundleID, pid: pid) else {
             rebuildEntries()
             return
         }
-        beginReveal(bundleID)
+        beginLoan(bundleID)
         apply()
         waitForUnscanned(bundleID: bundleID, pid: pid, secondary: secondary)
     }
 
-    /// Waits until the revealed app's status items show up, then opens the first one.
+    /// Waits until the lent app's status items show up, then opens the first one.
     private func waitForUnscanned(bundleID: String, pid: pid_t, secondary: Bool) {
-        let timeout = Self.revealTimeout
-        revealQueue.async { [weak self] in
+        let timeout = Self.lendTimeout
+        lendQueue.async { [weak self] in
             let found = MenuBarScanner.waitForItems(pid: pid, bundleID: bundleID, timeout: timeout)
-            // Read while still revealed: a hidden app has no place in the bar.
+            // Read while still lent: a hidden app has no place in the bar.
             let hasSlot = found.isEmpty ? MenuBarScanner.agentSlotPIDs()?.contains(pid) : nil
             Task { @MainActor [weak self] in
                 guard let self else { return }
                 guard let first = found.first, AppIdentity.isRunning(bundleID, pid: pid) else {
-                    missedIcon(bundleID: bundleID, pid: pid, hasSlot: hasSlot)
+                    missedIcon(bundleID: bundleID, pid: pid, hasSlot: hasSlot, secondary: secondary)
                     return
                 }
                 // Now that the icons exist, the cubby lists them one by one.
@@ -1727,37 +1718,39 @@ final class CubbyController {
         }
     }
 
-    /// A revealed app showed no status item. A Dock app (a browser, an editor) often has
+    /// A lent app showed no status item. A Dock app (a browser, an editor) often has
     /// none at all, so it leaves the cubby. A menu-bar-only app exists for its icon, so it
-    /// stays: this was more likely a slow app. A folded icon stays too.
-    private func missedIcon(bundleID: String, pid: pid_t, hasSlot: Bool?) {
+    /// stays: this was more likely a slow app. A folded icon stays too, and is opened from
+    /// behind the overflow arrow while still lent.
+    private func missedIcon(bundleID: String, pid: pid_t, hasSlot: Bool?, secondary: Bool) {
         guard let app = NSRunningApplication(processIdentifier: pid), app.bundleIdentifier == bundleID else {
-            endReveal()
+            endLoan()
             rebuildEntries()
             return
         }
-        endReveal()
         let missing = Allowlist.missingIcon(
             isDockApp: app.activationPolicy == .regular, hasSlot: hasSlot, unlisted: unlisted.contains(bundleID))
+        if missing == .folded {
+            return openFolded(FoldedTarget(bundleID: bundleID, pid: pid, item: nil), secondary: secondary)
+        }
+        endLoan()
         let name = Self.appName(bundleID)
-        let text: String
         switch missing {
         case .folded:
-            text = "Couldn’t open the menu of \(name): not enough room in the menu bar."
+            break
         case .none:
             iconless.insert(bundleID)
             prefs.iconless = iconless
-            text = "\(name) has no menu bar icon."
+            reportFailure(.app(bundleID: bundleID, text: "\(name) has no menu bar icon."))
         case .notFound:
-            text = "Couldn’t find the menu bar icon of \(name)."
+            reportFailure(.iconNotFound(bundleID: bundleID, name: name))
         }
-        reportFailure(.app(bundleID: bundleID, text: text))
         rebuildEntries()
     }
 
-    /// Switches the app off again. One reveal runs at a time, so this ends it.
-    private func endReveal() {
-        revealSession = nil
+    /// Switches the app off again. One loan runs at a time, so this ends it.
+    private func endLoan() {
+        loan = nil
         apply()
         isBusy = false
     }
@@ -1766,9 +1759,9 @@ final class CubbyController {
     private func open(_ item: MenuBarItem, secondary: Bool = false) {
         guard !secondary, MenuCopy.isOffered(isPaused: isPaused, isHidden: hidden.contains(item.bundleID)) else {
             closePanel?()
-            return reveal(item, secondary: secondary)
+            return lendAndClick(item, secondary: secondary)
         }
-        guard canReveal() else { return }
+        guard canLend() else { return }
         // Keep the panel's height and highlights stable under the menu.
         let session = MenuCopySession(itemID: item.id, fromPanel: isPanelOpen)
         menuCopySession = session
@@ -1779,7 +1772,7 @@ final class CubbyController {
             }
             menuCopySession?.phase = .slow
         }
-        revealQueue.async { [weak self] in
+        lendQueue.async { [weak self] in
             let read = MenuCopy.read(item)
             Task { @MainActor [weak self] in
                 guard let self, menuCopySession?.request == session.request else { return }
@@ -1806,7 +1799,7 @@ final class CubbyController {
     private func press(_ handle: Int, of copy: MenuCopy, item: MenuBarItem) {
         // The copy can stay open for minutes: the app may be gone, or its pid reused.
         guard AppIdentity.isRunning(item.bundleID, pid: item.pid) else { return rebuildEntries() }
-        revealQueue.async { [weak self] in
+        lendQueue.async { [weak self] in
             let error = copy.press(handle)
             guard error != .success else { return }
             Task { @MainActor [weak self] in
@@ -1814,7 +1807,7 @@ final class CubbyController {
                 // press could do the entry twice.
                 let done = error == .cannotComplete
                 logger.info(
-                    "menu of \(item.bundleID, privacy: .public): press \(error.rawValue), \(done ? "counted as done" : "reveal", privacy: .public)"
+                    "menu of \(item.bundleID, privacy: .public): press \(error.rawValue), \(done ? "counted as done" : "lend", privacy: .public)"
                 )
                 if !done { self?.openWithoutCopy(item) }
             }
@@ -1822,9 +1815,9 @@ final class CubbyController {
     }
 
     /// Without a copy of its menu: the item is pressed where it is, which opens most
-    /// menus and popovers without drawing the icon. One that showed nothing is revealed.
+    /// menus and popovers without drawing the icon. One that showed nothing is lent its switch.
     private func openWithoutCopy(_ item: MenuBarItem) {
-        guard canReveal() else { return }
+        guard canLend() else { return }
         isBusy = true
         notes.clearReport()
         presser.pressInPlace(item) { [weak self] outcome in
@@ -1834,21 +1827,21 @@ final class CubbyController {
             case .opened:
                 logger.info("menu of \(item.bundleID, privacy: .public): opened in place")
             case .nothingShown(let snapshot):
-                logger.info("menu of \(item.bundleID, privacy: .public): nothing shown in place, revealing")
-                reveal(item, secondary: false, after: snapshot)
+                logger.info("menu of \(item.bundleID, privacy: .public): nothing shown in place, lending")
+                lendAndClick(item, secondary: false, after: snapshot)
             case .gone:
                 rebuildEntries()
             case .noResponse:
-                reportFailure(.app(bundleID: item.bundleID, text: "\(Self.appName(item.bundleID)) isn’t responding."))
+                reportFailure(.notResponding(bundleID: item.bundleID, name: Self.appName(item.bundleID)))
             }
         }
     }
 
     /// Switches the item's app on for a moment, opens its menu, switches it off again once
     /// closed. MenuBarAgent draws it within about a second, which the press waits for.
-    private func reveal(_ item: MenuBarItem, secondary: Bool, after previous: PressSnapshot? = nil) {
-        guard canReveal() else { return }
-        beginReveal(item.bundleID)
+    private func lendAndClick(_ item: MenuBarItem, secondary: Bool, after previous: PressSnapshot? = nil) {
+        guard canLend() else { return }
+        beginLoan(item.bundleID)
         apply()
         press(item, secondary: secondary, after: previous)
     }
@@ -1858,8 +1851,8 @@ final class CubbyController {
         menuCopySession = nil
     }
 
-    /// Not while another reveal runs, and only with Accessibility.
-    private func canReveal() -> Bool {
+    /// Not while another loan runs, and only with Accessibility.
+    private func canLend() -> Bool {
         guard acceptsOpen, !isShuttingDown else { return false }
         guard isTrusted else {
             notes.post(.general("CapyBar needs Accessibility permission."))
@@ -1868,11 +1861,11 @@ final class CubbyController {
         return true
     }
 
-    /// Every app that shares the item's switch is revealed with it, so the switch goes on.
-    private func beginReveal(_ bundleID: String) {
+    /// Every app that shares the item's switch is lent with it, so the switch goes on.
+    private func beginLoan(_ bundleID: String) {
         isBusy = true
         notes.clearReport()
-        revealSession = (bundleID, switches.group(bundleID))
+        loan = (bundleID, switches.group(bundleID))
     }
 
     private func press(_ item: MenuBarItem, secondary: Bool, after previous: PressSnapshot? = nil) {
@@ -1885,15 +1878,20 @@ final class CubbyController {
 
     private func finishOpen(_ item: MenuBarItem, _ outcome: PressOutcome, secondary: Bool) {
         guard outcome == .notDrawn, AppIdentity.isRunning(item.bundleID, pid: item.pid) else {
-            endReveal()
+            endLoan()
             switch outcome {
             case .finished(let method):
                 // A right click says nothing about how a left click opens this app.
                 if !secondary { prefs.setPreferredMethod(method, for: item.bundleID) }
             case .notDrawn:
                 rebuildEntries()
+            case .responded:
+                // The press before the loan opened it: nothing to learn about the icon.
+                break
+            case .covered:
+                reportFailure(.covered(bundleID: item.bundleID, name: Self.appName(item.bundleID)))
             case .noResponse:
-                reportFailure(.app(bundleID: item.bundleID, text: "\(Self.appName(item.bundleID)) isn’t responding."))
+                reportFailure(.notResponding(bundleID: item.bundleID, name: Self.appName(item.bundleID)))
             }
             return
         }
@@ -1905,25 +1903,44 @@ final class CubbyController {
             let slots = isOn ? MenuBarScanner.agentSlotPIDs() : nil
             Task { @MainActor [weak self] in
                 guard let self else { return }
-                endReveal()
+                if let slots, slots.contains(pid) {
+                    return openFolded(FoldedTarget(bundleID: item.bundleID, pid: pid, item: item), secondary: secondary)
+                }
+                endLoan()
                 let name = Self.appName(item.bundleID)
-                guard let slots else {
-                    reportFailure(.app(bundleID: item.bundleID, text: "Couldn’t find the menu bar icon of \(name)."))
+                guard slots != nil else {
+                    reportFailure(.iconNotFound(bundleID: item.bundleID, name: name))
                     return
                 }
-                if !slots.contains(pid) {
-                    menuBarStalled()
-                    reportFailure(
-                        .app(
-                            bundleID: item.bundleID,
-                            text: "Couldn’t open the menu of \(name): the menu bar stopped updating."))
-                } else {
-                    reportFailure(
-                        .app(
-                            bundleID: item.bundleID,
-                            text: "Couldn’t open the menu of \(name): not enough room in the menu bar."))
+                menuBarStalled()
+                reportFailure(
+                    .app(
+                        bundleID: item.bundleID,
+                        text: "Couldn’t open the menu of \(name): the menu bar stopped updating."))
+            }
+        }
+    }
+
+    /// Still lent, the icon folded behind the overflow arrow: open its menu from there
+    /// (`FoldedOpener`), then switch the app off again. The loan lasts until the menu closes.
+    private func openFolded(_ target: FoldedTarget, secondary: Bool) {
+        presser.openFolded(target, preferred: prefs.preferredMethod(for: target.bundleID), secondary: secondary) {
+            [weak self] result in
+            guard let self else { return }
+            endLoan()
+            logger.info(
+                "menu of \(target.bundleID, privacy: .public): folded \(LogEvent.openFolded.tag("route=\(result.route.rawValue) ok=\(result.ok)"), privacy: .public)"
+            )
+            if !result.ok {
+                let name = Self.appName(target.bundleID)
+                switch result.press {
+                case .covered: reportFailure(.covered(bundleID: target.bundleID, name: name))
+                case .noResponse: reportFailure(.notResponding(bundleID: target.bundleID, name: name))
+                default: reportFailure(.noRoom(bundleID: target.bundleID, name: name))
                 }
             }
+            // An app opened without a scanned item may have published its icons by now.
+            if target.item == nil { rebuildEntries() }
         }
     }
 
@@ -1955,5 +1972,12 @@ final class CubbyController {
 
     private static func shortcutTaken(_ combo: KeyCombo) -> String {
         "\(combo.displayString) is taken by macOS or another app. Choose another shortcut."
+    }
+}
+
+extension CubbyController.AppEntry {
+    /// Named as the app names itself, or by its bundle ID if it has no name.
+    init(_ app: NSRunningApplication?, bundleID: String) {
+        self.init(bundleID: bundleID, name: app?.localizedName ?? bundleID, icon: app?.icon)
     }
 }

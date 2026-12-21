@@ -11,8 +11,8 @@ private let logger = Log.logger("list-access")
 /// of the file is kept so it can be renewed at launch if macOS forgets it. The Open panel
 /// itself is UI and lives in the app.
 @MainActor
-public enum ListFileAccess {
-    public enum Renewal: Equatable, Sendable {
+package enum ListFileAccess {
+    package enum Renewal: Equatable, Sendable {
         /// Access renewed from the bookmark as it was.
         case ok
         /// Access renewed; the bookmark was stale, save this one instead.
@@ -25,12 +25,12 @@ public enum ListFileAccess {
     private static var accessed: URL?
 
     /// A security-scoped bookmark of the picked file.
-    public static func bookmark(for url: URL) -> Data? {
+    package static func bookmark(for url: URL) -> Data? {
         try? url.bookmarkData(options: [.withSecurityScope], includingResourceValuesForKeys: nil, relativeTo: nil)
     }
 
     /// Renews access from a saved bookmark. Call at launch, before the first read of the list.
-    public static func renew(from bookmark: Data, listFile: URL = ControlCenterListStore.fileURL) -> Renewal {
+    package static func renew(from bookmark: Data, listFile: URL = ControlCenterListStore.fileURL) -> Renewal {
         var isStale = false
         guard
             let url = try? URL(
@@ -48,13 +48,13 @@ public enum ListFileAccess {
     }
 
     /// Gives up the access `renew` started, at quit.
-    public static func stopAccessing() {
+    package static func stopAccessing() {
         accessed?.stopAccessingSecurityScopedResource()
         accessed = nil
     }
 
     /// Whether a URL picked in the panel (or resolved from a bookmark) is the list file.
-    public nonisolated static func isListFile(_ url: URL, listFile: URL = ControlCenterListStore.fileURL) -> Bool {
+    package nonisolated static func isListFile(_ url: URL, listFile: URL = ControlCenterListStore.fileURL) -> Bool {
         url.isFileURL && url.standardizedFileURL.path == listFile.standardizedFileURL.path
     }
 }

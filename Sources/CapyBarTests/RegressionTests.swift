@@ -2,7 +2,7 @@ import CapyBarCore
 import Foundation
 
 /// Only the UI and external events are faked. The production switch policy handles
-/// explicit shows, shared switches, temporary reveals, access gaps and shutdown.
+/// explicit shows, shared switches, temporary loans, access gaps and shutdown.
 @MainActor
 private final class Session {
     let own = "app.capybar.CapyBar"
@@ -10,8 +10,8 @@ private final class Session {
     let prefs: Preferences
     let switches: MenuBarSwitches
     var hidden: Set<String>
-    var revealSession: (target: String, group: Set<String>)?
-    var revealed: Set<String> { revealSession?.group ?? [] }
+    var loan: (target: String, group: Set<String>)?
+    var lentGroup: Set<String> { loan?.group ?? [] }
     var lentKeys: Set<String> { switches.lentKeys }
     var isPaused = false
     var unlisted: Set<String> = []
@@ -33,7 +33,7 @@ private final class Session {
 
     func apply(toggle: (id: String, hide: Bool)? = nil, settingsActive: Bool = false) {
         lastOutcome = switches.reconcile(
-            hidden: &hidden, hiding: wantsHiding, reveal: revealSession, toggle: toggle,
+            hidden: &hidden, hiding: wantsHiding, loan: loan, toggle: toggle,
             settingsActive: settingsActive)
         unlisted = lastOutcome.unlisted
     }
@@ -42,19 +42,19 @@ private final class Session {
         apply(toggle: (id, isHidden))
     }
 
-    func beginReveal(_ id: String) {
-        revealSession = (id, switches.group(id))
+    func beginLoan(_ id: String) {
+        loan = (id, switches.group(id))
         apply()
     }
 
-    func endReveal() {
-        revealSession = nil
+    func endLoan() {
+        loan = nil
         apply()
     }
 
-    /// `missedIcon`: the revealed app showed no status item.
+    /// `missedIcon`: the lent app showed no status item.
     func missed(_ id: String, isDockApp: Bool, hasSlot: Bool) {
-        endReveal()
+        endLoan()
         let missing = Allowlist.missingIcon(isDockApp: isDockApp, hasSlot: hasSlot, unlisted: unlisted.contains(id))
         switch missing {
         case .folded: report = "no room"
@@ -108,7 +108,7 @@ func regressionTests() {
         session.setHidden(true, bravo)
         check(session.isOff(bravo) && session.store.writes == 1, "hiding Bravo switches off its entry, one write")
         check(!session.isOff(alpha) && !session.isOff(charlie), "only Bravo")
-        session.beginReveal(bravo)
+        session.beginLoan(bravo)
         check(!session.isOff(bravo), "a click switches Bravo on for its menu")
         session.missed(bravo, isDockApp: true, hasSlot: true)
         check(session.report == "no room" && session.iconless.isEmpty, "folded: no room, Bravo keeps its place")
@@ -121,21 +121,21 @@ func regressionTests() {
         let store = list()
         let session = Session(store, prefs)
         session.setHidden(true, browser)
-        session.beginReveal(browser)
+        session.beginLoan(browser)
         session.missed(browser, isDockApp: true, hasSlot: false)
         check(session.iconless == [browser] && session.report == "no icon", "an unlisted Dock app has no icon")
         session.setHidden(true, alpha)
         store.failWrites = true
-        session.beginReveal(alpha)
-        check(session.lastOutcome.failed, "the attempted reveal failed")
+        session.beginLoan(alpha)
+        check(session.lastOutcome.failed, "the attempted loan failed")
         session.missed(alpha, isDockApp: true, hasSlot: false)
-        check(!session.iconless.contains(alpha) && session.report == "not found", "a failed reveal can be retried")
+        check(!session.iconless.contains(alpha) && session.report == "not found", "a failed loan can be retried")
         store.failWrites = false
-        session.beginReveal(alpha)
-        check(!session.isOff(alpha), "the next reveal works")
-        session.endReveal()
+        session.beginLoan(alpha)
+        check(!session.isOff(alpha), "the next loan works")
+        session.endLoan()
         session.setHidden(true, charlie)
-        session.beginReveal(charlie)
+        session.beginLoan(charlie)
         session.missed(charlie, isDockApp: false, hasSlot: false)
         check(!session.iconless.contains(charlie) && session.report == "not found", "a slow menu bar app stays")
     }
@@ -185,15 +185,15 @@ func regressionTests() {
         check(safe.isOff(bravo) && !safe.isOff(charlie), "Hide Again hides Bravo only")
     }
 
-    section("Regression: a failed reveal cannot confirm another app's return")
+    section("Regression: a failed loan cannot confirm another app's return")
     withTestDefaults { _, prefs in
         let store = list()
         let session = Session(store, prefs)
         session.setHidden(true, alpha)
         session.setHidden(true, bravo)
         session.setHidden(false, bravo)
-        session.beginReveal(alpha)
-        session.endReveal()
+        session.beginLoan(alpha)
+        session.endLoan()
         check(session.switches.releasedKeys == [bravo], "Alpha gone tells us nothing about Bravo")
         store.set(bravo, allowed: false)
         session.apply()
@@ -263,16 +263,16 @@ func regressionTests() {
         check(session.unlisted.isEmpty && session.isOff(browser), "listed: switched off at the next check")
     }
 
-    section("Regression: a reveal switches on and back off")
+    section("Regression: a loan switches on and back off")
     withTestDefaults { _, prefs in
         let store = list()
         let session = Session(store, prefs)
         session.setHidden(true, outer)
-        session.beginReveal(helper)
-        check(session.revealed == [helper, outer], "revealing a helper reveals its outer app's switch")
+        session.beginLoan(helper)
+        check(session.lentGroup == [helper, outer], "lending a helper lends its outer app's switch")
         check(!session.isOff(outer), "on while the menu is open")
         check(holdsNothingOff(prefs), "a crash now leaves it on: fail open")
-        session.endReveal()
+        session.endLoan()
         check(session.isOff(outer) && prefs.switchLedger == SwitchLedger([outer: .off]), "off again, recorded")
     }
 
@@ -304,16 +304,16 @@ func regressionTests() {
         check(prefs.switchLedger.isEmpty, "and still not recorded")
     }
 
-    section("Regression: revealing the user's own switched-off app")
+    section("Regression: lending the user's own switched-off app")
     withTestDefaults { _, prefs in
         let store = list()
         let session = Session(store, prefs)
         session.setHidden(true, users)
-        session.beginReveal(users)
+        session.beginLoan(users)
         check(store.isAllowed(users) == true, "on while its menu is open")
         session.apply()
         check(store.isAllowed(users) == true && session.lentKeys == [users], "a recheck meanwhile keeps it lent")
-        session.endReveal()
+        session.endLoan()
         check(store.isAllowed(users) == false, "off again once the menu closes")
         check(prefs.switchLedger.isEmpty, "and still the user's, not CapyBar's")
         check(session.quit() && store.isAllowed(users) == false, "so Quit leaves it off")
@@ -322,8 +322,8 @@ func regressionTests() {
         let store = list()
         let session = Session(store, prefs)
         session.setHidden(true, users)
-        session.beginReveal(users)
-        check(session.quit() && store.isAllowed(users) == false, "Quit during the reveal puts it back off")
+        session.beginLoan(users)
+        check(session.quit() && store.isAllowed(users) == false, "Quit during the loan puts it back off")
     }
 
     section("Regression: an explicit show and a loan survive a refused write")
@@ -344,7 +344,7 @@ func regressionTests() {
         let store = list()
         let session = Session(store, prefs)
         session.setHidden(true, users)
-        session.beginReveal(users)
+        session.beginLoan(users)
         store.failWrites = true
         check(!session.quit() && session.lentKeys == [users], "Quit reports an outstanding loan")
         store.failWrites = false
@@ -361,13 +361,13 @@ func regressionTests() {
         let session = Session(store, prefs)
         session.setHidden(true, outer)
         check(session.hidden == [outer, helper], "hiding the outer app includes just its helper")
-        session.beginReveal(outer)
-        check(!session.isOff(outer) && session.isOff(users), "revealing the app leaves the other owner off")
+        session.beginLoan(outer)
+        check(!session.isOff(outer) && session.isOff(users), "lending the app leaves the other owner off")
         check(session.lentKeys.isEmpty, "no unrelated switch is borrowed")
-        session.endReveal()
-        session.beginReveal(helper)
-        check(!session.isOff(outer) && session.isOff(users), "a shared helper only reveals our switch")
-        session.endReveal()
+        session.endLoan()
+        session.beginLoan(helper)
+        check(!session.isOff(outer) && session.isOff(users), "a shared helper only lends our switch")
+        session.endLoan()
         session.setHidden(false, outer)
         check(!session.isOff(outer) && session.isOff(users), "showing the app leaves the other owner off")
         check(holdsNothingOff(prefs) && session.hidden.isEmpty, "no switches or hidden apps left")

@@ -21,33 +21,55 @@ import Foundation
 ///
 /// Problems that hold right now (hiding refused, CapyBar outside Applications) are not
 /// notes: they are read from the current state and go once it changes.
-public struct PanelNotes: Equatable, Sendable {
+package struct PanelNotes: Equatable, Sendable {
 
-    public enum Report: Equatable, Sendable {
+    package enum Report: Equatable, Sendable {
         /// Something that went wrong with one app.
         case app(bundleID: String, text: String)
         /// Something that is not about one app.
         case general(String)
 
-        public var text: String {
+        package var text: String {
             switch self {
             case .app(_, let text), .general(let text): text
             }
         }
+
+        /// The item is folded behind the overflow arrow and couldn't be opened from there.
+        /// A hidden app is switched off again, so it isn't behind « until it is shown.
+        package static func noRoom(bundleID: String, name: String) -> Report {
+            .app(
+                bundleID: bundleID,
+                text:
+                    "Couldn’t open the menu of \(name): not enough room in the menu bar. Hide another app, or show this one and click «."
+            )
+        }
+
+        package static func covered(bundleID: String, name: String) -> Report {
+            .app(bundleID: bundleID, text: "Couldn’t reach the menu bar icon of \(name): a window covers it.")
+        }
+
+        package static func iconNotFound(bundleID: String, name: String) -> Report {
+            .app(bundleID: bundleID, text: "Couldn’t find the menu bar icon of \(name).")
+        }
+
+        package static func notResponding(bundleID: String, name: String) -> Report {
+            .app(bundleID: bundleID, text: "\(name) isn’t responding.")
+        }
     }
 
     /// Apps "Hide new apps" put in the cubby, by bundle ID, with their names.
-    public private(set) var newlyHidden: [String: String] = [:]
-    public private(set) var report: Report?
+    package private(set) var newlyHidden: [String: String] = [:]
+    package private(set) var report: Report?
     private var isShown = false
     /// The panel showed the news, or the report, as it is now.
     private var isNewsSeen = false
     private var isReportSeen = false
 
-    public init() {}
+    package init() {}
 
     /// What the panel shows, news first.
-    public var lines: [String] {
+    package var lines: [String] {
         var lines: [String] = []
         if !newlyHidden.isEmpty {
             let names = newlyHidden.values.sorted { $0.localizedStandardCompare($1) == .orderedAscending }
@@ -58,25 +80,25 @@ public struct PanelNotes: Equatable, Sendable {
     }
 
     /// Apps hidden one after another add up until the panel shows them.
-    public mutating func postNewlyHidden(_ names: [String: String]) {
+    package mutating func postNewlyHidden(_ names: [String: String]) {
         guard !names.isEmpty else { return }
         newlyHidden.merge(names) { _, new in new }
         isNewsSeen = isShown
     }
 
     /// Replaces the last report.
-    public mutating func post(_ report: Report) {
+    package mutating func post(_ report: Report) {
         self.report = report
         isReportSeen = isShown
     }
 
     /// The user starts something new: the last report no longer applies. The news
     /// stays until seen.
-    public mutating func clearReport() { report = nil }
+    package mutating func clearReport() { report = nil }
 
     /// The panel opened. `showsNotes` is false while it shows something else instead,
     /// such as the request for Accessibility.
-    public mutating func panelOpened(showsNotes: Bool = true) {
+    package mutating func panelOpened(showsNotes: Bool = true) {
         isShown = showsNotes
         isNewsSeen = showsNotes && !newlyHidden.isEmpty
         isReportSeen = showsNotes && report != nil
@@ -84,7 +106,7 @@ public struct PanelNotes: Equatable, Sendable {
 
     /// Drops what the panel showed. Calling it again, for example when AppKit reports a
     /// close the app already handled, changes nothing.
-    public mutating func panelClosed() {
+    package mutating func panelClosed() {
         guard isShown else { return }
         isShown = false
         if isNewsSeen { newlyHidden = [:] }
@@ -94,16 +116,16 @@ public struct PanelNotes: Equatable, Sendable {
     }
 
     /// The user hid or showed the app in settings: anything said about it is out of date.
-    public mutating func appToggled(_ bundleID: String) {
+    package mutating func appToggled(_ bundleID: String) {
         newlyHidden[bundleID] = nil
         if case .app(let id, _) = report, id == bundleID { report = nil }
     }
 
     /// The apps quit: their errors are over. They stay hidden, so the news stays.
-    public mutating func appsQuit(_ bundleIDs: Set<String>) {
+    package mutating func appsQuit(_ bundleIDs: Set<String>) {
         if case .app(let id, _) = report, bundleIDs.contains(id) { report = nil }
     }
 
     /// Every icon is back in the menu bar: the news of apps just hidden is out of date.
-    public mutating func everythingShown() { newlyHidden = [:] }
+    package mutating func everythingShown() { newlyHidden = [:] }
 }

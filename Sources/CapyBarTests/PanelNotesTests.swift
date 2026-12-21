@@ -74,4 +74,21 @@ func panelNotesTests() {
     notes.postNewlyHidden(["c": "Charlie"])
     notes.panelClosed()
     check(notes.lines.isEmpty, "news that grew while shown goes when the panel closes")
+
+    section("Panel notes: failure wording")
+    check(
+        PanelNotes.Report.noRoom(bundleID: "a", name: "Alpha")
+            == .app(
+                bundleID: "a",
+                text:
+                    "Couldn’t open the menu of Alpha: not enough room in the menu bar. Hide another app, or show this one and click «."
+            ),
+        "no room: the item is folded, with the way out")
+    check(
+        PanelNotes.Report.iconNotFound(bundleID: "a", name: "Alpha")
+            == .app(bundleID: "a", text: "Couldn’t find the menu bar icon of Alpha."),
+        "icon not found")
+    check(
+        PanelNotes.Report.notResponding(bundleID: "a", name: "Alpha") == .app(bundleID: "a", text: busy),
+        "not responding")
 }
