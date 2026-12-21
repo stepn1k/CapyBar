@@ -12,7 +12,7 @@ private let logger = Log.logger("list-watch")
 /// writes fire it too, which is harmless: the next reconcile finds nothing to change.
 /// Real only, like `NetworkWatch`: tests never touch the real file.
 @MainActor
-public final class ListFileWatch {
+package final class ListFileWatch {
     /// Delays before opening the file again after it was replaced.
     static let reopenDelays: [Duration] = [.milliseconds(200), .seconds(1), .seconds(3)]
 
@@ -24,18 +24,18 @@ public final class ListFileWatch {
     /// Bumped by every attach and stop, so a late reopen can't attach twice.
     private var generation = 0
 
-    public init(url: URL = ControlCenterListStore.fileURL, onChange: @escaping @MainActor () -> Void) {
+    package init(url: URL = ControlCenterListStore.fileURL, onChange: @escaping @MainActor () -> Void) {
         self.url = url
         self.onChange = onChange
     }
 
     /// Starts watching if not already; does nothing while attached.
-    public func ensureAttached() {
+    package func ensureAttached() {
         guard source == nil else { return }
         _ = attach()
     }
 
-    public func stop() {
+    package func stop() {
         generation += 1
         reopens.forEach { $0.cancel() }
         reopens = []

@@ -1,29 +1,29 @@
 /// The grant comes from macOS. The phase belongs to the current panel, so removing
 /// the last entry in Settings needn't change the instructions under the user's hand.
-public struct AccessSetup {
-    public enum Phase {
+package struct AccessSetup {
+    package enum Phase {
         case idle, waiting, clearing, failed
     }
 
-    public enum Action {
+    package enum Action {
         case none, prompt, openSettings, registerAndOpenSettings
     }
 
-    public let manual: Bool
-    public private(set) var grant: AccessibilityTrust.Grant
-    public private(set) var phase: Phase = .idle
+    package let manual: Bool
+    package private(set) var grant: AccessibilityTrust.Grant
+    package private(set) var phase: Phase = .idle
     private var didPrompt = false
 
-    public init(manual: Bool, grant: AccessibilityTrust.Grant) {
+    package init(manual: Bool, grant: AccessibilityTrust.Grant) {
         self.manual = manual
         self.grant = grant
     }
 
-    public var needsPrompt: Bool { !manual && !didPrompt && grant == .none }
-    public var isPinned: Bool { phase == .waiting || phase == .clearing }
-    public var showsCleanup: Bool { grant == .someApps || phase == .clearing }
+    package var needsPrompt: Bool { !manual && !didPrompt && grant == .none }
+    package var isPinned: Bool { phase == .waiting || phase == .clearing }
+    package var showsCleanup: Bool { grant == .someApps || phase == .clearing }
 
-    public mutating func update(_ grant: AccessibilityTrust.Grant) {
+    package mutating func update(_ grant: AccessibilityTrust.Grant) {
         self.grant = grant
         if grant == .allApps {
             stop()
@@ -34,7 +34,7 @@ public struct AccessSetup {
 
     /// The caller refreshes the grant before each click, including Set Up Again.
     /// Only a click can restart registration after the list has been cleared.
-    public mutating func advance() -> Action {
+    package mutating func advance() -> Action {
         guard grant != .allApps else { return .none }
         if needsPrompt {
             didPrompt = true
@@ -52,17 +52,17 @@ public struct AccessSetup {
         return .registerAndOpenSettings
     }
 
-    public mutating func openingFailed() {
+    package mutating func openingFailed() {
         phase = .failed
     }
 
-    public mutating func stop() {
+    package mutating func stop() {
         phase = .idle
     }
 }
 
 /// Which setup screen the panel shows before CapyBar can hide anything.
-public enum SetupStep: Equatable, Sendable {
+package enum SetupStep: Equatable, Sendable {
     case accessibility
     /// The user picks the menu bar list file.
     case listFile
@@ -73,7 +73,7 @@ public enum SetupStep: Equatable, Sendable {
     case ready
 
     /// An unsupported list first (no step helps), then Accessibility, then the list file.
-    public static func next(trusted: Bool, list: MenuBarSwitches.Status) -> SetupStep {
+    package static func next(trusted: Bool, list: MenuBarSwitches.Status) -> SetupStep {
         if case .unsupported(let reason) = list { return .unsupported(reason) }
         guard trusted else { return .accessibility }
         switch list {

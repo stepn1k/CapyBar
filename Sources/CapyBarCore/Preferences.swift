@@ -1,7 +1,7 @@
 import Foundation
 
 @MainActor
-public final class Preferences {
+package final class Preferences {
 
     package enum Key {
         package static let hidden = "hiddenBundleIDs"
@@ -23,7 +23,7 @@ public final class Preferences {
 
     /// Upper bounds so a corrupted or hand-edited plist cannot blow up memory or the
     /// number of switches CapyBar turns off.
-    public nonisolated static let maxEntries = 5_000
+    package nonisolated static let maxEntries = 5_000
     nonisolated static let maxIDLength = 255
 
     private let defaults: UserDefaults
@@ -34,7 +34,7 @@ public final class Preferences {
 
     /// - Parameter domain: the defaults domain `defaults` reads, so it can be flushed; nil
     ///   for `.standard` means the app's own.
-    public init(defaults: UserDefaults = .standard, domain: String? = nil) {
+    package init(defaults: UserDefaults = .standard, domain: String? = nil) {
         self.defaults = defaults
         let domain = domain ?? (defaults === UserDefaults.standard ? Bundle.main.bundleIdentifier : nil)
         synchronize = { domain.map { CFPreferencesAppSynchronize($0 as CFString) } ?? true }
@@ -45,49 +45,49 @@ public final class Preferences {
 
     /// A shield on the capybara while a VPN is connected, and the VPN's row in the panel.
     /// On by default: without a VPN set up it shows nothing.
-    public var showsVPNStatus: Bool {
+    package var showsVPNStatus: Bool {
         get { defaults.bool(forKey: Key.showsVPNStatus) }
         set { defaults.set(newValue, forKey: Key.showsVPNStatus) }
     }
 
-    public var hidden: Set<String> {
+    package var hidden: Set<String> {
         get { readSet(Key.hidden) }
         set { writeSet(newValue, Key.hidden) }
     }
 
     /// Every app CapyBar has seen, so "new app" can be told apart from "known app".
-    public var known: Set<String> {
+    package var known: Set<String> {
         get { readSet(Key.known) }
         set { writeSet(newValue, Key.known) }
     }
 
     /// Hidden apps that showed no menu bar icon even while lent their switch. They are left out
     /// of the cubby until a scan finds an icon for them.
-    public var iconless: Set<String> {
+    package var iconless: Set<String> {
         get { readSet(Key.iconless) }
         set { writeSet(newValue, Key.iconless) }
     }
 
-    public var hideNewApps: Bool {
+    package var hideNewApps: Bool {
         get { defaults.bool(forKey: Key.hideNewApps) }
         set { defaults.set(newValue, forKey: Key.hideNewApps) }
     }
 
     /// Hidden apps that are not running also appear in the cubby, greyed out. Off by default.
-    public var showsNotRunningApps: Bool {
+    package var showsNotRunningApps: Bool {
         get { defaults.bool(forKey: Key.showsNotRunningApps) }
         set { defaults.set(newValue, forKey: Key.showsNotRunningApps) }
     }
 
     /// Look for a new version on GitHub once a day. Off by default: CapyBar makes no
     /// network requests unless the user turns this on or checks by hand.
-    public var checksForUpdates: Bool {
+    package var checksForUpdates: Bool {
         get { defaults.bool(forKey: Key.checksForUpdates) }
         set { defaults.set(newValue, forKey: Key.checksForUpdates) }
     }
 
     /// When the last successful update check finished.
-    public var lastUpdateCheck: Date? {
+    package var lastUpdateCheck: Date? {
         get { defaults.object(forKey: Key.lastUpdateCheck) as? Date }
         set { defaults.set(newValue, forKey: Key.lastUpdateCheck) }
     }
@@ -95,7 +95,7 @@ public final class Preferences {
     /// The global shortcut that opens the panel. None until the user records one: a
     /// global shortcut wins over every app's own, so a default would silently take a
     /// combination (like ⇧⌘C, Inspect Element in browsers) away from apps people use.
-    public var hotkey: KeyCombo? {
+    package var hotkey: KeyCombo? {
         get { (defaults.object(forKey: Key.hotkey) as? [String: Any]).flatMap(KeyCombo.init(plist:)) }
         set {
             if let newValue {
@@ -108,13 +108,13 @@ public final class Preferences {
 
     /// "Open at Login" is turned on by CapyBar itself only once; after that the switch
     /// is the user's, so turning it off sticks.
-    public var loginItemOffered: Bool {
+    package var loginItemOffered: Bool {
         get { defaults.bool(forKey: Key.loginItemOffered) }
         set { defaults.set(newValue, forKey: Key.loginItemOffered) }
     }
 
     /// The user's order of apps in settings and in the cubby. Apps not in it go last.
-    public var appOrder: [String] {
+    package var appOrder: [String] {
         get { Self.uniqueValidIDs((defaults.array(forKey: Key.appOrder) ?? []).compactMap { $0 as? String }) }
         set { defaults.set(Self.uniqueValidIDs(newValue), forKey: Key.appOrder) }
     }
@@ -123,7 +123,7 @@ public final class Preferences {
     /// put back after a quit, a crash or an uninstall. Invalid keys are dropped; a state that
     /// can't be read counts as `.off`, so the entry is still CapyBar's and is put back. Never
     /// truncated: `SwitchPlan` keeps it under `maxEntries`.
-    public var switchLedger: SwitchLedger {
+    package var switchLedger: SwitchLedger {
         get {
             let raw = defaults.dictionary(forKey: Key.switchLedger) ?? [:]
             var ledger = SwitchLedger()
@@ -143,7 +143,7 @@ public final class Preferences {
     }
 
     /// A security-scoped bookmark of the list file the user picked.
-    public var listBookmark: Data? {
+    package var listBookmark: Data? {
         get { defaults.data(forKey: Key.listBookmark) }
         set {
             if let newValue {
@@ -154,12 +154,12 @@ public final class Preferences {
         }
     }
 
-    public func preferredMethod(for bundleID: String) -> PressMethod {
+    package func preferredMethod(for bundleID: String) -> PressMethod {
         (defaults.dictionary(forKey: Key.preferredMethods)?[bundleID] as? String)
             .flatMap(PressMethod.init(rawValue:)) ?? .accessibility
     }
 
-    public func setPreferredMethod(_ method: PressMethod, for bundleID: String) {
+    package func setPreferredMethod(_ method: PressMethod, for bundleID: String) {
         guard Self.isValidBundleID(bundleID) else { return }
         var map = (defaults.dictionary(forKey: Key.preferredMethods) as? [String: String] ?? [:])
             .filter { Self.isValidBundleID($0.key) && PressMethod(rawValue: $0.value) != nil }
@@ -171,7 +171,7 @@ public final class Preferences {
 
     // MARK: - Storage
 
-    public nonisolated static func isValidBundleID(_ id: String) -> Bool {
+    package nonisolated static func isValidBundleID(_ id: String) -> Bool {
         !id.isEmpty && id.utf8.count <= maxIDLength
     }
 

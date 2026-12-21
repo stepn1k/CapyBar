@@ -13,8 +13,8 @@ private let logger = Log.logger("switches")
 /// doesn't know turns hiding off: one that doesn't decode is never written, and one with an
 /// entry CapyBar doesn't understand is written only to switch CapyBar's records back on.
 @MainActor
-public final class MenuBarSwitches {
-    public enum Status: Equatable, Sendable {
+package final class MenuBarSwitches {
+    package enum Status: Equatable, Sendable {
         case ready
         /// The file is protected and hasn't been picked (`ListAccess.needsGrant`).
         case needsAccess
@@ -25,32 +25,32 @@ public final class MenuBarSwitches {
         case unsupported(String)
     }
 
-    public struct Outcome: Equatable, Sendable {
+    package struct Outcome: Equatable, Sendable {
         /// Entry keys this call switched off (confirmed by the read-back).
-        public var switchedOff: Set<String> = []
+        package var switchedOff: Set<String> = []
         /// Entry keys this call switched on (confirmed by the read-back).
-        public var switchedOn: Set<String> = []
+        package var switchedOn: Set<String> = []
         /// Keys of `switchedOn` that were CapyBar's records: now `released` until the caller
         /// sees their items drawn (`confirmShown`).
-        public var released: Set<String> = []
+        package var released: Set<String> = []
         /// Hidden apps to show because the user switched them back on in System Settings.
-        public var letGo: Set<String> = []
+        package var letGo: Set<String> = []
         /// Wanted bundle IDs MenuBarAgent hasn't listed yet.
-        public var unlisted: Set<String> = []
+        package var unlisted: Set<String> = []
         /// Wanted bundle IDs listed only under entries CapyBar never switches.
-        public var unswitchable: Set<String> = []
+        package var unswitchable: Set<String> = []
         /// Bundle IDs whose items the wanted switches turn off: the hidden apps, plus
         /// everything sharing their switches, which CapyBar's hidden set must include.
-        public var covered: Set<String> = []
+        package var covered: Set<String> = []
         /// User-owned switches still temporarily on after this transaction.
         fileprivate var loans: Set<String> = []
         /// Keys left on because the ledger is full.
-        public var overflow: Set<String> = []
+        package var overflow: Set<String> = []
         /// The change isn't confirmed: the list couldn't be read, the record couldn't be saved,
         /// or the write or its read-back failed. The ledger still tells the truth.
-        public var failed = false
+        package var failed = false
 
-        public init() {}
+        package init() {}
     }
 
     private let store: any AllowListStore
@@ -58,28 +58,28 @@ public final class MenuBarSwitches {
     private let ownBundleID: String
 
     /// Loans belong to this process only. Keep them through failed restores.
-    public private(set) var lentKeys: Set<String> = []
+    package private(set) var lentKeys: Set<String> = []
     private var hasReconciled = false
 
-    public private(set) var status: Status = .noList {
+    package private(set) var status: Status = .noList {
         didSet { if status != .ready { hasReconciled = false } }
     }
 
     /// The app passes `ControlCenterListStore()`; tests pass a fake. There is no default on
     /// purpose, so nothing reaches the real list by accident.
-    public init(store: any AllowListStore, prefs: Preferences, ownBundleID: String) {
+    package init(store: any AllowListStore, prefs: Preferences, ownBundleID: String) {
         self.store = store
         self.prefs = prefs
         self.ownBundleID = ownBundleID
     }
 
-    public var ledger: SwitchLedger { prefs.switchLedger }
+    package var ledger: SwitchLedger { prefs.switchLedger }
 
     /// Ledger keys CapyBar switched off and confirmed, for a stall check over all of them.
-    public var switchedOffKeys: Set<String> { Set(ledger.states.filter { $0.value == .off }.keys) }
+    package var switchedOffKeys: Set<String> { Set(ledger.states.filter { $0.value == .off }.keys) }
 
     @discardableResult
-    public func refreshStatus() -> Status {
+    package func refreshStatus() -> Status {
         _ = load()
         return status
     }
@@ -88,7 +88,7 @@ public final class MenuBarSwitches {
 
     /// Save a hide before switching off. Commit a show only after a successful
     /// reconcile so a failed write leaves the original row available for a retry.
-    public func reconcile(
+    package func reconcile(
         hidden: inout Set<String>, hiding: Bool, loan: (target: String, group: Set<String>)?,
         toggle: (id: String, hide: Bool)? = nil, settingsActive: Bool
     ) -> Outcome {
@@ -284,7 +284,7 @@ public final class MenuBarSwitches {
         return outcome
     }
 
-    public typealias Restored = (complete: Bool, letGo: Set<String>)
+    package typealias Restored = (complete: Bool, letGo: Set<String>)
 
     /// Switches back on every entry CapyBar switched off: at Quit and Uninstall. True when nothing visible is left switched off by CapyBar (records of
     /// entries MenuBarAgent no longer lists may stay; there is nothing to show for them).
@@ -292,7 +292,7 @@ public final class MenuBarSwitches {
     /// `letGo` are apps the user switched back on in System Settings meanwhile: the caller
     /// takes them out of its hidden set, or the next launch would hide them again.
     @discardableResult
-    public func restoreAll(
+    package func restoreAll(
         intent hidden: Set<String> = [], settingsActive: Bool = false
     ) -> Restored {
         let outcome = apply(hide: [], intent: hidden, settingsActive: settingsActive)
@@ -317,15 +317,15 @@ public final class MenuBarSwitches {
 
     /// Records of switches CapyBar turned off that the list may still have off: not
     /// counting those whose entry is gone or that CapyBar switched back on.
-    public var hasSwitchesOff: Bool { ledger.states.values.contains { $0 != .gone && $0 != .released } }
+    package var hasSwitchesOff: Bool { ledger.states.values.contains { $0 != .gone && $0 != .released } }
 
     // MARK: - Switched back on
 
     /// Entries CapyBar switched back on that MenuBarAgent hasn't been seen to apply yet.
-    public var releasedKeys: Set<String> { Set(ledger.states.filter { $0.value == .released }.keys) }
+    package var releasedKeys: Set<String> { Set(ledger.states.filter { $0.value == .released }.keys) }
 
     /// Only a slot belonging to this entry or its helper confirms a return.
-    public func confirmShown(_ keys: Set<String>) {
+    package func confirmShown(_ keys: Set<String>) {
         var ledger = prefs.switchLedger
         let done = keys.filter { ledger.states[$0] == .released }
         guard !done.isEmpty else { return }
@@ -340,7 +340,7 @@ public final class MenuBarSwitches {
     // MARK: - Questions about the list
 
     /// Everything sharing the switch moves together, except protected apps.
-    public func group(_ id: String) -> Set<String> {
+    package func group(_ id: String) -> Set<String> {
         guard let list = load() else { return [id] }
         let shared = TrackedApplications.sharing(id, in: list.entries, ownBundleID: ownBundleID)
         return shared.filter(canGroup).union([id])
@@ -348,7 +348,7 @@ public final class MenuBarSwitches {
 
     /// The row each of `bundleIDs` goes under in the app list (`TrackedApplications.row`),
     /// from one read of the list; without the list every app is its own row.
-    public func rows(of bundleIDs: Set<String>) -> [String: String] {
+    package func rows(of bundleIDs: Set<String>) -> [String: String] {
         guard let list = load() else { return Dictionary(uniqueKeysWithValues: bundleIDs.map { ($0, $0) }) }
         let entries = list.entries
         return Dictionary(
@@ -358,14 +358,14 @@ public final class MenuBarSwitches {
     }
 
     /// Bundle IDs whose items the entries with `keys` switch (the keys plus their helpers).
-    public func itemBundleIDs(ofKeys keys: Set<String>) -> Set<String> {
+    package func itemBundleIDs(ofKeys keys: Set<String>) -> Set<String> {
         guard let list = load() else { return keys }
         return TrackedApplications.itemBundleIDs(ofKeys: keys, in: list.entries)
     }
 
     /// Build a per-switch map for a check from one list snapshot. A helper with
     /// its own switch cannot confirm the return of another app's icon.
-    public func runningProcesses(ofKeys keys: Set<String>, byID: [String: Set<pid_t>]) -> [String: Set<pid_t>] {
+    package func runningProcesses(ofKeys keys: Set<String>, byID: [String: Set<pid_t>]) -> [String: Set<pid_t>] {
         guard !keys.isEmpty, let list = load() else { return [:] }
         let entries = list.entries
         let listed = Set(entries.map(\.bundleID))
@@ -383,7 +383,7 @@ public final class MenuBarSwitches {
     }
 
     /// Whether the entries switching `bundleID` are on: nil when none can be switched.
-    public func isAllowed(_ bundleID: String) -> Bool? {
+    package func isAllowed(_ bundleID: String) -> Bool? {
         guard let list = load() else { return nil }
         let entries = list.entries
         let keys = TrackedApplications.switching(bundleID, in: entries, ownBundleID: ownBundleID)

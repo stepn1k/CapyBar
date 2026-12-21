@@ -7,10 +7,10 @@ import Foundation
 /// about 1.5 s after a switch-off CapyBar asks MenuBarAgent through Accessibility which
 /// processes still have one. CapyBar never restarts MenuBarAgent itself (the whole menu bar
 /// blinks); it offers the user a button.
-public enum MenuBarStall {
-    public static let checkDelay: Duration = .milliseconds(1500)
+package enum MenuBarStall {
+    package static let checkDelay: Duration = .milliseconds(1500)
 
-    public enum Verdict: Equatable, Sendable {
+    package enum Verdict: Equatable, Sendable {
         case fine
         /// Bundle IDs switched off that still have a slot in MenuBarAgent's bar.
         case stalled(Set<String>)
@@ -25,7 +25,7 @@ public enum MenuBarStall {
     ///   - unlistedRunning: running hidden apps without an entry.
     ///   - slots: `MenuBarScanner.agentSlotPIDs()`, nil when MenuBarAgent didn't answer.
     /// A stall wins over unlisted apps: restarting the menu bar is the answer to both.
-    public static func evaluate(
+    package static func evaluate(
         expectedGone: [pid_t: String], unlistedRunning: [pid_t: String], slots: Set<pid_t>?
     ) -> Verdict {
         guard !expectedGone.isEmpty || !unlistedRunning.isEmpty else { return .fine }
@@ -37,7 +37,7 @@ public enum MenuBarStall {
     }
 
     /// What a check after switching entries back on found.
-    public enum ShownVerdict: Equatable, Sendable {
+    package enum ShownVerdict: Equatable, Sendable {
         /// MenuBarAgent didn't answer, or nothing could be checked: no claim either way.
         case unknown
         /// Keys with a drawn item (`shown`), and keys none of whose items came back
@@ -47,7 +47,7 @@ public enum MenuBarStall {
 
     /// A slot proves a return even for a folded icon with no published AX item.
     /// Without a slot, only an app publishing an item is known to be missing one.
-    public static func evaluateShown(
+    package static func evaluateShown(
         expected: [String: Set<pid_t>], slots: Set<pid_t>?, publishes: (pid_t) -> Bool = { _ in true }
     ) -> ShownVerdict {
         guard let slots else { return .unknown }
@@ -69,19 +69,19 @@ public enum MenuBarStall {
 /// check and starts its delay over; each run gets a generation, and a result that comes
 /// back after a newer check was scheduled (or after `cancel`) is stale.
 @MainActor
-public final class StallCheckSchedule {
+package final class StallCheckSchedule {
     /// Runs the check for these entry keys; the result is current only while
     /// `isCurrent(generation)`.
-    public typealias Check = @MainActor (_ keys: Set<String>, _ generation: Int) -> Void
+    package typealias Check = @MainActor (_ keys: Set<String>, _ generation: Int) -> Void
 
     private let scheduler: any OneShotScheduler
     private let delay: Duration
     private let check: Check
     private var waiting: ScheduledAction?
     private var keys: Set<String> = []
-    public private(set) var generation = 0
+    package private(set) var generation = 0
 
-    public convenience init(check: @escaping Check) {
+    package convenience init(check: @escaping Check) {
         self.init(scheduler: TaskScheduler(), delay: MenuBarStall.checkDelay, check: check)
     }
 
@@ -91,10 +91,10 @@ public final class StallCheckSchedule {
         self.check = check
     }
 
-    public var isWaiting: Bool { waiting != nil }
+    package var isWaiting: Bool { waiting != nil }
 
     /// Checks `keys` (with any still waiting) after the delay.
-    public func schedule(_ keys: Set<String>) {
+    package func schedule(_ keys: Set<String>) {
         waiting?.cancel()
         self.keys.formUnion(keys)
         generation += 1
@@ -108,12 +108,12 @@ public final class StallCheckSchedule {
         }
     }
 
-    public func cancel() {
+    package func cancel() {
         waiting?.cancel()
         waiting = nil
         keys = []
         generation += 1
     }
 
-    public func isCurrent(_ generation: Int) -> Bool { generation == self.generation && waiting == nil }
+    package func isCurrent(_ generation: Int) -> Bool { generation == self.generation && waiting == nil }
 }

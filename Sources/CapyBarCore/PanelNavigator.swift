@@ -13,11 +13,11 @@ import Foundation
 /// and, while settings are open, on into their rows; ↑ comes back. Tab and ⇧Tab jump
 /// between the same zones (`Zone`), as in a browser.
 /// Return or Space presses the zone in focus. A held key presses only once.
-public struct PanelNavigator: Equatable, Sendable {
+package struct PanelNavigator: Equatable, Sendable {
 
     /// The parts of the panel Tab and the arrows move between, in panel order. Settings
     /// stay last; a zone beside the gear must also be left out of `lowerZones`.
-    public enum Zone: Equatable, Sendable {
+    package enum Zone: Equatable, Sendable {
         case icons, vpn, update, settings
         /// The row that offers to restart the menu bar when it stopped updating.
         case restartMenuBar
@@ -30,22 +30,22 @@ public struct PanelNavigator: Equatable, Sendable {
     }
 
     /// What the panel shows right now that the keyboard can reach.
-    public struct Shown: Equatable, Sendable {
-        public var icons = false
-        public var resume = false
-        public var chooseApps = false
-        public var restartMenuBar = false
-        public var vpn = false
-        public var update = false
-        public var moveToApplications = false
+    package struct Shown: Equatable, Sendable {
+        package var icons = false
+        package var resume = false
+        package var chooseApps = false
+        package var restartMenuBar = false
+        package var vpn = false
+        package var update = false
+        package var moveToApplications = false
         /// Settings are open. They always have rows: their own switches.
-        public var settings = false
-        public init() {}
+        package var settings = false
+        package init() {}
     }
 
     /// The zones in panel order. The gear sits beside the icons (or what stands in for
     /// them), so it comes right after them, before the rows under them.
-    public static func zones(for shown: Shown) -> [Zone] {
+    package static func zones(for shown: Shown) -> [Zone] {
         let all: [(Bool, Zone)] = [
             (shown.icons, .icons), (shown.resume, .resume), (shown.chooseApps, .chooseApps),
             (true, .settings),
@@ -57,7 +57,7 @@ public struct PanelNavigator: Equatable, Sendable {
         return all.filter(\.0).map(\.1)
     }
 
-    public enum Key: Equatable, Sendable {
+    package enum Key: Equatable, Sendable {
         case space, deleteBackward
         case left, right, up, down
         case returnKey
@@ -69,7 +69,7 @@ public struct PanelNavigator: Equatable, Sendable {
         case moveItemUp, moveItemDown
     }
 
-    public enum Effect: Equatable, Sendable {
+    package enum Effect: Equatable, Sendable {
         /// The key changed the state (or was deliberately swallowed).
         case handled
         /// Not ours: let the system have it.
@@ -84,33 +84,33 @@ public struct PanelNavigator: Equatable, Sendable {
         case close
     }
 
-    public static let maxQueryLength = 64
+    package static let maxQueryLength = 64
 
     /// The titles of every icon in the panel, in panel order.
-    public private(set) var titles: [String]
-    public private(set) var query = ""
+    package private(set) var titles: [String]
+    package private(set) var query = ""
     /// Marked text stays in the field and out of the query until committed.
-    public private(set) var isComposing = false
+    package private(set) var isComposing = false
     /// Indices into `titles` that match the query, best first: what the panel shows.
-    public private(set) var results: [Int]
+    package private(set) var results: [Int]
     /// Position in `results`; nil until the keyboard is used.
-    public private(set) var selection: Int?
+    package private(set) var selection: Int?
     /// The search field is showing (typing, ⌘F or the shortcut opened it), possibly still
     /// empty. Only closing the panel hides it, so the panel never jumps while searching.
-    public private(set) var isSearchFieldOpen = false
-    public var columns: Int
+    package private(set) var isSearchFieldOpen = false
+    package var columns: Int
     /// The zones the panel shows right now; set with `setZones`.
-    public private(set) var zones: [Zone] = [.icons]
+    package private(set) var zones: [Zone] = [.icons]
     /// The zone Tab or an arrow chose; nil until then, and the keys go to the icons.
-    public private(set) var focus: Zone?
+    package private(set) var focus: Zone?
     /// The IDs of the rows in `.settingsRows`, in order; set with `setZones`.
-    public private(set) var rows: [String] = []
+    package private(set) var rows: [String] = []
     /// The rows of tiles, top to bottom: each the positions in `rows` that sit side by
     /// side, between the rows above and under them.
-    public private(set) var tileRows: [Range<Int>] = []
+    package private(set) var tileRows: [Range<Int>] = []
     /// The chosen settings row. Kept by ID, so a row added above it or a reorder never
     /// moves the choice to another row.
-    public private(set) var rowID: String?
+    package private(set) var rowID: String?
     /// Where the chosen row was, for the next arrow once that row is gone.
     private var lastRow = 0
     /// For each of `tileRows`, the tile an arrow left that row from, counted from its
@@ -120,21 +120,21 @@ public struct PanelNavigator: Equatable, Sendable {
     /// something the user never chose.
     private var lostFocus = false
 
-    public init(titles: [String] = [], columns: Int = 1) {
+    package init(titles: [String] = [], columns: Int = 1) {
         self.titles = titles
         self.columns = max(1, columns)
         results = Array(titles.indices)
     }
 
     /// The full-list index of the selected icon.
-    public var selectedIndex: Int? { selection.map { results[$0] } }
+    package var selectedIndex: Int? { selection.map { results[$0] } }
 
-    public var isSearching: Bool { !query.isEmpty }
+    package var isSearching: Bool { !query.isEmpty }
 
     /// The rest of the selected icon's title after the query, shown in grey after the
     /// caret: what Return opens. Only while the keys work on the icons, and only when that
     /// title starts with the query. Shown the way Tab writes it (`fieldText`).
-    public var completion: String? {
+    package var completion: String? {
         guard isSearching, !isComposing, isOnIcons, let index = selectedIndex,
             let rest = PanelSearch.completion(of: query, in: titles[index]).map(Self.fieldText),
             !rest.isEmpty
@@ -143,16 +143,16 @@ public struct PanelNavigator: Equatable, Sendable {
     }
 
     /// The arrows, typing and Return work on the icons.
-    public var isOnIcons: Bool { focus == nil || focus == .icons }
+    package var isOnIcons: Bool { focus == nil || focus == .icons }
 
     /// The position of `rowID` in `rows`.
-    public var row: Int? { rowID.flatMap { rows.firstIndex(of: $0) } }
+    package var row: Int? { rowID.flatMap { rows.firstIndex(of: $0) } }
 
     /// The panel's zones changed (a VPN connected, an update came, the icons went): a
     /// zone that left takes the focus with it, and a row that left takes the choice.
     /// `tiles`: the rows of tiles, top to bottom, each the positions in `rows` that sit
     /// side by side.
-    public mutating func setZones(_ newZones: [Zone], rows newRows: [String] = [], tiles newTiles: [Range<Int>] = []) {
+    package mutating func setZones(_ newZones: [Zone], rows newRows: [String] = [], tiles newTiles: [Range<Int>] = []) {
         zones = newZones
         if let focus, !newZones.contains(focus) {
             self.focus = nil
@@ -175,14 +175,14 @@ public struct PanelNavigator: Equatable, Sendable {
 
     /// The panel's icons changed (an app quit, a scan finished): keep the query and,
     /// if it is still there, the selected icon.
-    public mutating func update(titles newTitles: [String]) {
+    package mutating func update(titles newTitles: [String]) {
         let selectedTitle = selectedIndex.map { titles[$0] }
         titles = newTitles
         refilter(keeping: selectedTitle)
     }
 
     /// Back to the start, for a panel that closed.
-    public mutating func reset() {
+    package mutating func reset() {
         query = ""
         isComposing = false
         selection = nil
@@ -194,7 +194,7 @@ public struct PanelNavigator: Equatable, Sendable {
     }
 
     /// ⌘F or the shortcut: show the search field without typing anything yet.
-    public mutating func openSearch() {
+    package mutating func openSearch() {
         isSearchFieldOpen = true
         if !isOnIcons { focus = .icons }
         beginKeyboardUse()
@@ -202,7 +202,7 @@ public struct PanelNavigator: Equatable, Sendable {
 
     /// Escape or the field's clear button: every icon is back, the selected one stays,
     /// and the field stays open for the next search.
-    public mutating func clearSearch() {
+    package mutating func clearSearch() {
         let selectedTitle = selectedIndex.map { titles[$0] }
         query = ""
         isComposing = false
@@ -214,7 +214,7 @@ public struct PanelNavigator: Equatable, Sendable {
     /// `maxQueryLength`, a control character): the field is redrawn only when the query
     /// changes, and at the limit it doesn't. Nil while composing.
     @discardableResult
-    public mutating func edit(_ text: String, isComposing: Bool = false) -> String? {
+    package mutating func edit(_ text: String, isComposing: Bool = false) -> String? {
         self.isComposing = isComposing
         var clean = String(text.filter(Self.isPrintable).prefix(Self.maxQueryLength))
         if clean.allSatisfy(\.isWhitespace) { clean = "" }
@@ -231,7 +231,7 @@ public struct PanelNavigator: Equatable, Sendable {
         return correction
     }
 
-    public func sendsToField(_ route: PanelKeyRoute) -> Bool {
+    package func sendsToField(_ route: PanelKeyRoute) -> Bool {
         switch route {
         case .textInput: true
         case .key(.deleteBackward): isSearching
@@ -241,12 +241,12 @@ public struct PanelNavigator: Equatable, Sendable {
     }
 
     /// The panel opened from the keyboard: show where Return would go.
-    public mutating func beginKeyboardUse() {
+    package mutating func beginKeyboardUse() {
         if selection == nil, !results.isEmpty { selection = 0 }
     }
 
     /// Holding a key moves the selection but activates it only once.
-    public mutating func handle(_ key: Key, isRepeat: Bool = false) -> Effect {
+    package mutating func handle(_ key: Key, isRepeat: Bool = false) -> Effect {
         if lostFocus {
             lostFocus = false
             if key == .returnKey || key == .space { return .handled }
@@ -555,7 +555,7 @@ public struct PanelNavigator: Equatable, Sendable {
 
 /// What a key-down means while the panel is open. Kept apart from AppKit so it can be
 /// tested: the app passes the event's key code, characters and modifiers.
-public enum PanelKeyRoute: Equatable, Sendable {
+package enum PanelKeyRoute: Equatable, Sendable {
     /// For `PanelNavigator.handle`.
     case key(PanelNavigator.Key)
     /// ⌘F.
@@ -566,7 +566,7 @@ public enum PanelKeyRoute: Equatable, Sendable {
     case passThrough
 
     /// Key codes are layout-independent, so ⌘F works with any keyboard layout.
-    public init(keyCode: UInt16, characters: String, modifiers: KeyCombo.Modifiers) {
+    package init(keyCode: UInt16, characters: String, modifiers: KeyCombo.Modifiers) {
         if modifiers.contains(.command) {
             switch keyCode {
             case 3 where modifiers == [.command]: self = .openSearch
@@ -632,32 +632,32 @@ public enum PanelKeyRoute: Equatable, Sendable {
 
 /// The panel's sizes, in points. The view draws the icon grid with them and the arrow
 /// keys step through it by `columns`, so the two only agree while both use these.
-public enum PanelMetrics {
-    public static let width: CGFloat = 300
+package enum PanelMetrics {
+    package static let width: CGFloat = 300
     /// Inset on every side of the panel's content.
-    public static let padding: CGFloat = 12
-    public static let icon: CGFloat = 24
+    package static let padding: CGFloat = 12
+    package static let icon: CGFloat = 24
     /// Around each icon, inside its highlight plate.
-    public static let iconPadding: CGFloat = 4
+    package static let iconPadding: CGFloat = 4
     /// Between icons, across and down.
-    public static let spacing: CGFloat = 4
+    package static let spacing: CGFloat = 4
     /// The gear beside the icons, and the gap before it.
-    public static let gearWidth: CGFloat = 20
-    public static let gearSpacing: CGFloat = 8
+    package static let gearWidth: CGFloat = 20
+    package static let gearSpacing: CGFloat = 8
 
     /// One icon with its padding; also the height of the gear's row.
-    public static var cell: CGFloat { icon + 2 * iconPadding }
+    package static var cell: CGFloat { icon + 2 * iconPadding }
     /// What the icons get of a row: the panel less its insets and the gear.
-    public static var gridWidth: CGFloat { width - 2 * padding - gearWidth - gearSpacing }
+    package static var gridWidth: CGFloat { width - 2 * padding - gearWidth - gearSpacing }
     /// Icons a row.
-    public static var columns: Int {
+    package static var columns: Int {
         GridLayout.columns(width: Double(gridWidth), cell: Double(cell), spacing: Double(spacing))
     }
 }
 
 /// How many fixed-size cells fit in a row.
-public enum GridLayout {
-    public static func columns(width: Double, cell: Double, spacing: Double) -> Int {
+package enum GridLayout {
+    package static func columns(width: Double, cell: Double, spacing: Double) -> Int {
         guard cell > 0, width >= cell else { return 1 }
         return max(1, Int(((width + spacing) / (cell + spacing)).rounded(.down)))
     }

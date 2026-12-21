@@ -2,17 +2,17 @@ import AppKit
 import ApplicationServices
 import Synchronization
 
-public struct MenuBarItem: Sendable, Hashable, Identifiable {
-    public let bundleID: String
-    public let pid: pid_t
+package struct MenuBarItem: Sendable, Hashable, Identifiable {
+    package let bundleID: String
+    package let pid: pid_t
     /// Position among the app's own status items (AX child index).
-    public let index: Int
+    package let index: Int
     /// Best human-readable label: AX title, description, help or identifier.
-    public let label: String?
+    package let label: String?
 
-    public var id: String { "\(bundleID)#\(pid)#\(index)" }
+    package var id: String { "\(bundleID)#\(pid)#\(index)" }
 
-    public init(bundleID: String, pid: pid_t, index: Int, label: String?) {
+    package init(bundleID: String, pid: pid_t, index: Int, label: String?) {
         self.bundleID = bundleID
         self.pid = pid
         self.index = index
@@ -21,20 +21,20 @@ public struct MenuBarItem: Sendable, Hashable, Identifiable {
 }
 
 /// One scan: every status item found plus apps whose icon only MenuBarAgent knows of.
-public struct MenuBarScan: Sendable {
-    public let items: [MenuBarItem]
+package struct MenuBarScan: Sendable {
+    package let items: [MenuBarItem]
     /// Only these processes actually have a place in the bar. Hidden apps can still publish AX items.
-    public let slotPIDs: Set<pid_t>?
+    package let slotPIDs: Set<pid_t>?
     /// Apps whose icon is folded behind macOS's overflow arrow; nil when MenuBarAgent did
     /// not answer in time, so the caller can keep what it knew.
-    public let folded: Set<String>?
+    package let folded: Set<String>?
 }
 
 /// Reads other apps' status items through Accessibility (`AXExtrasMenuBar`).
 ///
 /// All calls block on IPC to other processes, so they must run off the main thread.
 /// Nothing here polls: callers scan when the panel or settings open, or an app launches.
-public enum MenuBarScanner {
+package enum MenuBarScanner {
 
     /// Per-element IPC timeout. Unresponsive helper processes would otherwise stall a
     /// sweep for the default 6 s each.
@@ -52,7 +52,7 @@ public enum MenuBarScanner {
     /// overflow arrow, or nil when Accessibility is not granted. MenuBarAgent is read on
     /// a lane of its own while the apps are swept, so it adds no time unless it is the
     /// slowest lane.
-    public static func scan(_ apps: [(pid: pid_t, bundleID: String)]) -> MenuBarScan? {
+    package static func scan(_ apps: [(pid: pid_t, bundleID: String)]) -> MenuBarScan? {
         guard AccessibilityTrust.isTrusted else { return nil }
         let slots = Mutex([[MenuBarItem]](repeating: [], count: apps.count))
         let agentPIDs = Mutex<Set<pid_t>?>(nil)
@@ -95,14 +95,14 @@ public enum MenuBarScanner {
 
     /// Whether the app has a place in MenuBarAgent's bar right now, drawn or folded
     /// behind the overflow arrow. False also when MenuBarAgent does not answer.
-    public static func hasSlot(pid: pid_t) -> Bool {
+    package static func hasSlot(pid: pid_t) -> Bool {
         guard AccessibilityTrust.isTrusted else { return false }
         return agentSlotPIDs()?.contains(pid) ?? false
     }
 
     /// Processes owning an element in MenuBarAgent's windows (one per display), or nil
     /// when MenuBarAgent is not running, does not answer or runs out of `slotBudget`.
-    public static func agentSlotPIDs() -> Set<pid_t>? {
+    package static func agentSlotPIDs() -> Set<pid_t>? {
         guard let agentPID = MenuBarAgentWatch.currentPID() else { return nil }
         let root = application(agentPID)
         // MenuBarAgent always has a window per display: none means it did not answer.
@@ -165,11 +165,11 @@ public enum MenuBarScanner {
 
     /// Whether the app publishes a status item now, drawn or not: a switched-off app keeps
     /// its items in its own extras bar.
-    public static func publishesItems(pid: pid_t) -> Bool { !children(pid: pid).isEmpty }
+    package static func publishesItems(pid: pid_t) -> Bool { !children(pid: pid).isEmpty }
 
     /// Polls one app until it publishes status items or `timeout` passes. An app whose
     /// item was created while hidden publishes it only once MenuBarAgent lays it out.
-    public static func waitForItems(pid: pid_t, bundleID: String, timeout: TimeInterval) -> [MenuBarItem] {
+    package static func waitForItems(pid: pid_t, bundleID: String, timeout: TimeInterval) -> [MenuBarItem] {
         let deadline = Date().addingTimeInterval(timeout)
         while true {
             let found = items(pid: pid, bundleID: bundleID)

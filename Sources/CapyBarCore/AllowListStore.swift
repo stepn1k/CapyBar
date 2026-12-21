@@ -2,7 +2,7 @@ import CoreFoundation
 import Foundation
 
 /// Whether CapyBar can read the list file.
-public enum ListAccess: Equatable, Sendable {
+package enum ListAccess: Equatable, Sendable {
     case granted
     /// The file exists but can't be opened, or reads as an empty domain: the container is
     /// protected and the user has not picked the file (nor given Full Disk Access).
@@ -21,7 +21,7 @@ public enum ListAccess: Equatable, Sendable {
 }
 
 /// What a read of the list found.
-public enum ListRead {
+package enum ListRead {
     case value(Any)
     /// The domain has no `trackedApplications` key.
     case absent
@@ -31,7 +31,7 @@ public enum ListRead {
 
 /// The list's I/O behind a protocol, so tests use a fake and never touch the real list.
 @MainActor
-public protocol AllowListStore: AnyObject {
+package protocol AllowListStore: AnyObject {
     /// Checked fresh on every call.
     var access: ListAccess { get }
     /// Synchronizes, then returns the `trackedApplications` value.
@@ -47,8 +47,8 @@ public protocol AllowListStore: AnyObject {
 ///
 /// Every call uses the same (path, current user, any host) tuple.
 @MainActor
-public final class ControlCenterListStore: AllowListStore {
-    public nonisolated static let fileURL = URL(
+package final class ControlCenterListStore: AllowListStore {
+    package nonisolated static let fileURL = URL(
         fileURLWithPath: NSHomeDirectory()
             + "/Library/Group Containers/group.com.apple.controlcenter/Library/Preferences/group.com.apple.controlcenter.plist"
     )
@@ -56,9 +56,9 @@ public final class ControlCenterListStore: AllowListStore {
     /// An absolute path, without `.plist`, makes CFPreferences use that very file.
     nonisolated static var domain: CFString { fileURL.deletingPathExtension().path as CFString }
 
-    public init() {}
+    package init() {}
 
-    public var access: ListAccess {
+    package var access: ListAccess {
         let descriptor = open(Self.fileURL.path, O_RDONLY)
         guard descriptor >= 0 else { return ListAccess.classify(openErrno: errno, domainIsEmpty: true) }
         close(descriptor)
@@ -67,7 +67,7 @@ public final class ControlCenterListStore: AllowListStore {
         return ListAccess.classify(openErrno: nil, domainIsEmpty: keys?.isEmpty ?? true)
     }
 
-    public func read() -> ListRead {
+    package func read() -> ListRead {
         // CFPreferences keeps what it read, and MenuBarAgent adds entries meanwhile: a list
         // written back from a stale copy would drop them.
         guard synchronize() else { return .syncFailed }
@@ -78,7 +78,7 @@ public final class ControlCenterListStore: AllowListStore {
         return .value(value)
     }
 
-    public func write(_ data: Data) -> Bool {
+    package func write(_ data: Data) -> Bool {
         CFPreferencesSetValue(
             TrackedApplications.key as CFString, data as CFData, Self.domain, kCFPreferencesCurrentUser,
             kCFPreferencesAnyHost)

@@ -1,7 +1,7 @@
 import Foundation
 
 /// What CapyBar last did to one entry of the list.
-public enum SwitchState: String, Sendable, CaseIterable {
+package enum SwitchState: String, Sendable, CaseIterable {
     /// Recorded before writing the entry off; the write may not have landed.
     case turningOff
     /// CapyBar switched the entry off and the read-back confirmed it.
@@ -27,15 +27,15 @@ public enum SwitchState: String, Sendable, CaseIterable {
 /// An entry is recorded only when CapyBar found it on and switched it off, so its previous
 /// value is always "on" and the state is all that is kept. An entry the user (or another
 /// app) switched off is never recorded and never switched on by CapyBar.
-public struct SwitchLedger: Equatable, Sendable {
-    public var states: [String: SwitchState]
+package struct SwitchLedger: Equatable, Sendable {
+    package var states: [String: SwitchState]
 
-    public init(_ states: [String: SwitchState] = [:]) {
+    package init(_ states: [String: SwitchState] = [:]) {
         self.states = states
     }
 
-    public var isEmpty: Bool { states.isEmpty }
-    public var keys: Set<String> { Set(states.keys) }
+    package var isEmpty: Bool { states.isEmpty }
+    package var keys: Set<String> { Set(states.keys) }
 }
 
 /// What one reconcile does, worked out from the list, the ledger and what CapyBar wants.
@@ -52,43 +52,43 @@ public struct SwitchLedger: Equatable, Sendable {
 /// A `gone` record stays: MenuBarAgent lists removed entries again, and one that comes
 /// back off and is no longer wanted is switched on. A key listed twice with different
 /// values is CapyBar's while one of them is off: restoring switches both on.
-public struct SwitchPlan: Equatable, Sendable {
+package struct SwitchPlan: Equatable, Sendable {
     /// Entry keys to switch off now (including `relock`).
-    public var turnOff: Set<String> = []
+    package var turnOff: Set<String> = []
     /// Entry keys to switch on now: CapyBar's own records no longer wanted, plus `forceOn`
     /// and `lend`.
-    public var turnOn: Set<String> = []
+    package var turnOn: Set<String> = []
     /// Ledger keys the user switched back on (System Settings): no longer CapyBar's.
-    public var letGo: Set<String> = []
+    package var letGo: Set<String> = []
     /// Keys that MenuBarAgent appears to have re-created in the background.
-    public var relisted: Set<String> = []
+    package var relisted: Set<String> = []
     /// `released` keys that read off again: MenuBarAgent wrote its stale value back. They
     /// are CapyBar's again, so they go back on unless wanted off.
-    public var stale: Set<String> = []
+    package var stale: Set<String> = []
     /// Wanted bundle IDs that MenuBarAgent hasn't listed yet: no entry is keyed by them or
     /// lists them among its item locations.
-    public var unlisted: Set<String> = []
+    package var unlisted: Set<String> = []
     /// Wanted bundle IDs that are listed, but only under entries CapyBar never switches
     /// (protected, invalid or ambiguous keys).
-    public var unswitchable: Set<String> = []
+    package var unswitchable: Set<String> = []
     /// Keys left on because the ledger is full (it is never truncated).
-    public var overflow: Set<String> = []
+    package var overflow: Set<String> = []
     /// The keys that switch the wanted apps' items (switched off now or already off),
     /// without those left on: what CapyBar's hidden set must cover.
-    public var coveredKeys: Set<String> = []
+    package var coveredKeys: Set<String> = []
     /// Keys switched on for `lend` that weren't CapyBar's: the user's own switches, to be
     /// switched back off through `relock` when the loan ends.
-    public var lent: Set<String> = []
+    package var lent: Set<String> = []
     /// Keys of `relock` switched back off now, never recorded.
-    public var relock: Set<String> = []
+    package var relock: Set<String> = []
     /// Keys of `relock` that `lend` still holds on: still lent.
-    public var stillLent: Set<String> = []
+    package var stillLent: Set<String> = []
     /// The ledger to save before writing the list.
-    public var pending = SwitchLedger()
+    package var pending = SwitchLedger()
 
-    public init() {}
+    package init() {}
 
-    public enum ChangeSource: Sendable {
+    package enum ChangeSource: Sendable {
         case recovery, settings, background
     }
 
@@ -106,7 +106,7 @@ public struct SwitchPlan: Equatable, Sendable {
     ///   - maxEntries: the ledger never grows past this; extra keys stay on.
     ///   - source: after a gap, accept switches the user turned on while CapyBar
     ///     couldn't read the list. Only a live Settings edit overrides stale-off recovery.
-    public static func make(
+    package static func make(
         entries: [TrackedApplications.Entry],
         listedKeys: Set<String>? = nil,
         ledger: SwitchLedger,
@@ -225,5 +225,5 @@ public struct SwitchPlan: Equatable, Sendable {
     }
 
     /// Whether the plan writes the list.
-    public var writes: Bool { !turnOff.isEmpty || !turnOn.isEmpty }
+    package var writes: Bool { !turnOff.isEmpty || !turnOn.isEmpty }
 }

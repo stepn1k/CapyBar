@@ -2,14 +2,14 @@ import AppKit
 import ApplicationServices
 
 /// One entry of CapyBar's copy of another app's status item menu.
-public struct MenuCopyEntry: Sendable {
-    public let title: String
-    public let isEnabled: Bool
-    public let isChecked: Bool
-    public let isSeparator: Bool
-    public let children: [MenuCopyEntry]
+package struct MenuCopyEntry: Sendable {
+    package let title: String
+    package let isEnabled: Bool
+    package let isChecked: Bool
+    package let isSeparator: Bool
+    package let children: [MenuCopyEntry]
     /// Which original element `MenuCopy.press` acts on.
-    public let handle: Int
+    package let handle: Int
 }
 
 package struct MenuItemInfo {
@@ -29,10 +29,10 @@ package struct MenuItemInfo {
 ///
 /// `@unchecked Sendable`: immutable after `read`, and Accessibility calls on an element are
 /// safe from any thread; the copy is read and pressed off the main thread and shown on it.
-public struct MenuCopy: @unchecked Sendable {
-    public let entries: [MenuCopyEntry]
+package struct MenuCopy: @unchecked Sendable {
+    package let entries: [MenuCopyEntry]
     /// Entries past `maxEntries` or below `maxDepth` were left out.
-    public let truncated: Bool
+    package let truncated: Bool
     /// The original element of every entry, indexed by `MenuCopyEntry.handle`.
     let elements: [AXUIElement]
 
@@ -42,7 +42,7 @@ public struct MenuCopy: @unchecked Sendable {
     static let readBudget: Duration = .seconds(1)
     static let pressTimeout: Float = 1
 
-    public static func isOffered(isPaused: Bool, isHidden: Bool) -> Bool {
+    package static func isOffered(isPaused: Bool, isHidden: Bool) -> Bool {
         !isPaused && isHidden
     }
 
@@ -65,7 +65,7 @@ public struct MenuCopy: @unchecked Sendable {
         panelShown && isFrontmost && buttons == 0
     }
 
-    public enum Miss: String, Error, Sendable {
+    package enum Miss: String, Error, Sendable {
         case notFound = "item-not-found"
         case noMenu = "no-menu"
         case empty = "empty-menu"
@@ -73,7 +73,7 @@ public struct MenuCopy: @unchecked Sendable {
     }
 
     /// Reads a closed menu over Accessibility IPC. Run off the main thread.
-    public static func read(_ item: MenuBarItem) -> Result<MenuCopy, Miss> {
+    package static func read(_ item: MenuBarItem) -> Result<MenuCopy, Miss> {
         let deadline = ContinuousClock.now + readBudget
         func expired() -> Bool { ContinuousClock.now >= deadline }
         func children(_ element: AXUIElement) -> [AXUIElement] {
@@ -108,7 +108,7 @@ public struct MenuCopy: @unchecked Sendable {
     }
 
     /// A timeout may mean the action opened a dialog. Retrying could perform it twice.
-    public func press(_ handle: Int) -> AXError {
+    package func press(_ handle: Int) -> AXError {
         guard elements.indices.contains(handle) else { return .illegalArgument }
         let element = elements[handle]
         AXUIElementSetMessagingTimeout(element, Self.pressTimeout)

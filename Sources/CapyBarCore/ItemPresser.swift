@@ -1,12 +1,12 @@
 import AppKit
 import ApplicationServices
 
-public enum PressMethod: String, Sendable {
+package enum PressMethod: String, Sendable {
     case accessibility
     case click
 }
 
-public enum PressOutcome: Sendable, Equatable {
+package enum PressOutcome: Sendable, Equatable {
     /// The item's menu or popover opened and has been closed again by the user.
     case finished(PressMethod)
     /// The item's app is gone or the item never showed up after its app was lent its switch.
@@ -23,13 +23,13 @@ public enum PressOutcome: Sendable, Equatable {
 }
 
 /// Baseline for one click, including the time the loan takes to draw the icon.
-public struct PressSnapshot: Sendable, Equatable {
+package struct PressSnapshot: Sendable, Equatable {
     let windows: Set<CGWindowID>
     let wasFrontmost: Bool
 }
 
 /// How a press on a hidden item, where it is, ended (`ItemPresser.pressInPlace`).
-public enum InPlaceOutcome: Sendable, Equatable {
+package enum InPlaceOutcome: Sendable, Equatable {
     /// Its menu, popover or window showed (and has been closed again), or an NSMenu was
     /// tracked while the press blocked.
     case opened
@@ -200,7 +200,7 @@ package struct DrawWatch {
 /// act on the screen, and the coordinates come from the target app itself. Before
 /// clicking we therefore re-read the frame, require it to sit inside the menu bar, and
 /// hit-test that the element under the point is the item itself.
-public final class ItemPresser: Sendable {
+package final class ItemPresser: Sendable {
 
     /// Covers MenuBarAgent applying a list change before the item is drawn.
     static let drawTimeout = MenuBarAgentWatch.applyTimeout
@@ -232,12 +232,12 @@ public final class ItemPresser: Sendable {
 
     private let queue = DispatchQueue(label: "app.capybar.press", qos: .userInitiated)
 
-    public init() {}
+    package init() {}
 
     /// Call right after the item's app has been lent its switch. `secondary` asks for the item's
     /// right-click menu.
     @MainActor
-    public func press(
+    package func press(
         _ item: MenuBarItem,
         preferred: PressMethod,
         secondary: Bool = false,
@@ -257,7 +257,7 @@ public final class ItemPresser: Sendable {
     /// exposes its item, and AXPress opens its real menu or popover where it was last drawn.
     /// The menu bars are read on the main thread, the press runs on the press queue.
     @MainActor
-    public func pressInPlace(
+    package func pressInPlace(
         _ item: MenuBarItem, completion: @escaping @MainActor @Sendable (InPlaceOutcome) -> Void
     ) {
         let menuBars = MenuBarGeometry.menuBarFrames()

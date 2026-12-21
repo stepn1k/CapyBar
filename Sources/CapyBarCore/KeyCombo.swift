@@ -5,27 +5,27 @@ import Foundation
 /// Kept free of AppKit and Carbon so it can be stored, validated and shown in tests;
 /// the app converts `NSEvent` modifier flags into `Modifiers` and registers the
 /// combination with `carbonModifiers`.
-public struct KeyCombo: Equatable, Sendable {
+package struct KeyCombo: Equatable, Sendable {
 
-    public struct Modifiers: OptionSet, Hashable, Sendable {
-        public let rawValue: Int
-        public init(rawValue: Int) { self.rawValue = rawValue }
+    package struct Modifiers: OptionSet, Hashable, Sendable {
+        package let rawValue: Int
+        package init(rawValue: Int) { self.rawValue = rawValue }
 
-        public static let control = Modifiers(rawValue: 1 << 0)
-        public static let option = Modifiers(rawValue: 1 << 1)
-        public static let shift = Modifiers(rawValue: 1 << 2)
-        public static let command = Modifiers(rawValue: 1 << 3)
+        package static let control = Modifiers(rawValue: 1 << 0)
+        package static let option = Modifiers(rawValue: 1 << 1)
+        package static let shift = Modifiers(rawValue: 1 << 2)
+        package static let command = Modifiers(rawValue: 1 << 3)
         static let all: Modifiers = [.control, .option, .shift, .command]
     }
 
     /// Virtual key code (`kVK_*`), layout-independent.
-    public let keyCode: UInt16
-    public let modifiers: Modifiers
+    package let keyCode: UInt16
+    package let modifiers: Modifiers
     /// What the key printed when it was recorded ("B", "7"); special keys get their
     /// symbol from `keyCode` instead. Kept so the label matches the user's layout.
-    public let key: String
+    package let key: String
 
-    public init?(keyCode: UInt16, modifiers: Modifiers, key: String) {
+    package init?(keyCode: UInt16, modifiers: Modifiers, key: String) {
         let key = key.trimmingCharacters(in: .whitespacesAndNewlines).uppercased()
         guard Self.isAllowed(keyCode: keyCode, modifiers: modifiers),
             Self.specialKeys[keyCode] != nil || (!key.isEmpty && key.count <= Self.maxKeyLength)
@@ -40,14 +40,14 @@ public struct KeyCombo: Equatable, Sendable {
     /// A shortcut must not swallow ordinary typing: it needs Command, Control or Option
     /// (Shift alone only changes the letter), except for F-keys. Escape is left alone,
     /// it closes things.
-    public static func isAllowed(keyCode: UInt16, modifiers: Modifiers) -> Bool {
+    package static func isAllowed(keyCode: UInt16, modifiers: Modifiers) -> Bool {
         guard keyCode < 128, keyCode != KeyCode.escape else { return false }
         if functionKeys.contains(keyCode) { return true }
         return !modifiers.intersection([.command, .control, .option]).isEmpty
     }
 
     /// "⌃⌥⇧⌘B", the order macOS menus use.
-    public var displayString: String {
+    package var displayString: String {
         var text = ""
         if modifiers.contains(.control) { text += "⌃" }
         if modifiers.contains(.option) { text += "⌥" }
@@ -57,7 +57,7 @@ public struct KeyCombo: Equatable, Sendable {
     }
 
     /// Modifier mask for Carbon's `RegisterEventHotKey` (`cmdKey`, `shiftKey`, ...).
-    public var carbonModifiers: UInt32 {
+    package var carbonModifiers: UInt32 {
         var mask: UInt32 = 0
         if modifiers.contains(.command) { mask |= 1 << 8 }
         if modifiers.contains(.shift) { mask |= 1 << 9 }
@@ -69,7 +69,7 @@ public struct KeyCombo: Equatable, Sendable {
     /// What `NSMenuItem.keyEquivalent` needs to show this shortcut beside a menu item,
     /// the way macOS shows every shortcut: letters in lower case, special keys as the
     /// private-use characters AppKit draws as ←, F5 and so on.
-    public var menuKeyEquivalent: String {
+    package var menuKeyEquivalent: String {
         if let scalar = Self.menuScalars[keyCode].flatMap(Unicode.Scalar.init) { return String(Character(scalar)) }
         return key.lowercased()
     }
@@ -87,11 +87,11 @@ public struct KeyCombo: Equatable, Sendable {
     // MARK: - Storage
 
     /// Plist form; read back with `init?(plist:)`, which re-validates everything.
-    public var plist: [String: Any] {
+    package var plist: [String: Any] {
         ["keyCode": Int(keyCode), "modifiers": modifiers.rawValue, "key": key]
     }
 
-    public init?(plist: [String: Any]) {
+    package init?(plist: [String: Any]) {
         guard let code = plist["keyCode"] as? Int, (0..<128).contains(code),
             let raw = plist["modifiers"] as? Int, let key = plist["key"] as? String
         else { return nil }
@@ -100,17 +100,17 @@ public struct KeyCombo: Equatable, Sendable {
 
     // MARK: - Keys
 
-    public enum KeyCode {
-        public static let escape: UInt16 = 53
-        public static let delete: UInt16 = 51
-        public static let forwardDelete: UInt16 = 117
-        public static let returnKey: UInt16 = 36
-        public static let keypadEnter: UInt16 = 76
-        public static let tab: UInt16 = 48
-        public static let leftArrow: UInt16 = 123
-        public static let rightArrow: UInt16 = 124
-        public static let downArrow: UInt16 = 125
-        public static let upArrow: UInt16 = 126
+    package enum KeyCode {
+        package static let escape: UInt16 = 53
+        package static let delete: UInt16 = 51
+        package static let forwardDelete: UInt16 = 117
+        package static let returnKey: UInt16 = 36
+        package static let keypadEnter: UInt16 = 76
+        package static let tab: UInt16 = 48
+        package static let leftArrow: UInt16 = 123
+        package static let rightArrow: UInt16 = 124
+        package static let downArrow: UInt16 = 125
+        package static let upArrow: UInt16 = 126
     }
 
     /// F1–F20, in order.
