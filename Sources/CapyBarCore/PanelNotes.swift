@@ -34,6 +34,19 @@ public struct PanelNotes: Equatable, Sendable {
             case .app(_, let text), .general(let text): text
             }
         }
+
+        /// The item is folded behind the overflow arrow: macOS had no room to draw it.
+        public static func noRoom(bundleID: String, name: String) -> Report {
+            .app(bundleID: bundleID, text: "Couldn’t open the menu of \(name): not enough room in the menu bar.")
+        }
+
+        public static func iconNotFound(bundleID: String, name: String) -> Report {
+            .app(bundleID: bundleID, text: "Couldn’t find the menu bar icon of \(name).")
+        }
+
+        public static func notResponding(bundleID: String, name: String) -> Report {
+            .app(bundleID: bundleID, text: "\(name) isn’t responding.")
+        }
     }
 
     /// Apps "Hide new apps" put in the cubby, by bundle ID, with their names.

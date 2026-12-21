@@ -5,6 +5,8 @@ import AppKit
 public struct MenuBarAgentWatch: Sendable {
 
     public static let bundleID = "com.apple.MenuBarAgent"
+    /// MenuBarAgent applies a list change within about a second; this covers a slow one.
+    public static let applyTimeout: TimeInterval = 2.5
 
     private var lastPID: pid_t?
 

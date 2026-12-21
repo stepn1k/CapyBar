@@ -15,7 +15,7 @@ func reliabilityTests() {
     }
     func make(_ box: Box, _ clock: ManualClock) -> SwitchKeeper {
         SwitchKeeper(
-            policy: .standard, scheduler: clock, isWanted: { box.wanted }, hasUnlisted: { box.unlisted },
+            scheduler: clock, isWanted: { box.wanted }, hasUnlisted: { box.unlisted },
             reconcile: { trigger, isLast in box.runs.append((trigger, isLast)) })
     }
 

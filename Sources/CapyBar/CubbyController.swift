@@ -44,8 +44,8 @@ final class CubbyController {
     static let candidateLifetime: Duration = .seconds(11)
     static let launchDebounce: Duration = .milliseconds(500)
     /// How long an app lent its switch that was never laid out may take to publish its icons:
-    /// MenuBarAgent applies the switched-on entry within about a second first.
-    static let lendTimeout: TimeInterval = 2.5
+    /// MenuBarAgent applies the switched-on entry first.
+    static let lendTimeout = MenuBarAgentWatch.applyTimeout
     /// A click on an icon that fails this soon brings the panel back with the reason.
     /// Later, the user has likely moved on, and the reason waits for the next opening.
     static let failureReopenWindow: Duration = .seconds(5)
@@ -668,7 +668,7 @@ final class CubbyController {
 
     // MARK: - Who flipped a switch
 
-    private static let systemSettingsID = "com.apple.systempreferences"
+    nonisolated private static let systemSettingsID = "com.apple.systempreferences"
     /// How long after System Settings leaves the front a switched-on entry still counts as
     /// the user's.
     private static let settingsGrace: Duration = .seconds(5)
@@ -735,16 +735,10 @@ final class CubbyController {
     func iconsNotBack(_ running: [String: Set<pid_t>]) async -> Set<String> {
         guard !running.isEmpty else { return [] }
         try? await Task.sleep(for: MenuBarStall.checkDelay)
-        let queue = scanQueue
-        let verdict = await withCheckedContinuation { continuation in
-            queue.async { continuation.resume(returning: Self.checkShown(running)) }
-        }
-        guard case .checked(let shown, let missing) = verdict else { return [] }
+        guard case .checked(let shown, let missing) = await checkShownOffMain(running) else { return [] }
         switches.confirmShown(shown)
         guard !missing.isEmpty else { return [] }
-        logger.error(
-            "switched-on icons didn’t come back \(LogEvent.menuBarNotShown.tag("n=\(missing.count)"), privacy: .public)"
-        )
+        logIconsNotBack(missing.count)
         return missing
     }
 
@@ -799,8 +793,7 @@ final class CubbyController {
         } else if NSRunningApplication.runningApplications(withBundleIdentifier: bundleID).isEmpty {
             launch(bundleID)
         } else {
-            reportFailure(
-                .app(bundleID: bundleID, text: "Couldn’t find the menu bar icon of \(Self.appName(bundleID))."))
+            reportFailure(.iconNotFound(bundleID: bundleID, name: Self.appName(bundleID)))
         }
     }
 
@@ -925,7 +918,7 @@ final class CubbyController {
     /// Apps that may come to the front while the user adds CapyBar, without ending it:
     /// System Settings and the password or Touch ID prompts it brings up.
     nonisolated private static let addingAccessApps: Set<String> = [
-        "com.apple.systempreferences", "com.apple.SecurityAgent", "com.apple.LocalAuthentication.UIAgent",
+        systemSettingsID, "com.apple.SecurityAgent", "com.apple.LocalAuthentication.UIAgent",
         "com.apple.accessibility.universalAccessAuthWarn",
     ]
 
@@ -952,7 +945,7 @@ final class CubbyController {
             center.addObserver(forName: NSWorkspace.didTerminateApplicationNotification, object: nil, queue: .main) {
                 [weak self] note in
                 let app = note.userInfo?[NSWorkspace.applicationUserInfoKey] as? NSRunningApplication
-                guard app?.bundleIdentifier == "com.apple.systempreferences" else { return }
+                guard app?.bundleIdentifier == Self.systemSettingsID else { return }
                 // Back to the button: the steps stay, nothing waits any more.
                 Task { @MainActor [weak self] in
                     guard let self, isAddingAccess else { return }
@@ -1262,7 +1255,7 @@ final class CubbyController {
         }
         known.formUnion(fresh)
         prefs.known = known
-        guard isTrusted || MenuBarScanner.isTrusted, !candidates.isEmpty else { return }
+        guard isTrusted || AccessibilityTrust.isTrusted, !candidates.isEmpty else { return }
         let expiry = ContinuousClock.now + Self.candidateLifetime
         for id in candidates { autoHideCandidates[id] = expiry }
         for delay in Self.newAppChecks {
@@ -1401,9 +1394,22 @@ final class CubbyController {
         return switches.runningProcesses(ofKeys: keys, byID: byID)
     }
 
-    nonisolated private static func checkShown(_ running: [String: Set<pid_t>]) -> MenuBarStall.ShownVerdict {
-        MenuBarStall.evaluateShown(
-            expected: running, slots: MenuBarScanner.agentSlotPIDs(), publishes: MenuBarScanner.publishesItems(pid:))
+    /// Did the switched-on items come back? Read on `scanQueue`, off the main thread.
+    private func checkShownOffMain(_ running: [String: Set<pid_t>]) async -> MenuBarStall.ShownVerdict {
+        let queue = scanQueue
+        return await withCheckedContinuation { continuation in
+            queue.async {
+                continuation.resume(
+                    returning: MenuBarStall.evaluateShown(
+                        expected: running, slots: MenuBarScanner.agentSlotPIDs(),
+                        publishes: MenuBarScanner.publishesItems(pid:)))
+            }
+        }
+    }
+
+    private func logIconsNotBack(_ count: Int) {
+        logger.error(
+            "switched-on icons didn’t come back \(LogEvent.menuBarNotShown.tag("n=\(count)"), privacy: .public)")
     }
 
     /// About 1.5 s after switching entries back on: did their items come back? MenuBarAgent
@@ -1413,11 +1419,9 @@ final class CubbyController {
         guard isTrusted, listStatus == .ready, !isShuttingDown else { return }
         let running = runningProcesses(ofKeys: keys.intersection(switches.releasedKeys))
         guard !running.isEmpty else { return }
-        scanQueue.async { [weak self, running] in
-            let verdict = Self.checkShown(running)
-            Task { @MainActor [weak self] in
-                self?.shownChecked(verdict, generation: generation)
-            }
+        Task { [weak self] in
+            guard let verdict = await self?.checkShownOffMain(running) else { return }
+            self?.shownChecked(verdict, generation: generation)
         }
     }
 
@@ -1436,11 +1440,7 @@ final class CubbyController {
         pending.formIntersection(switches.releasedKeys)
         if !pending.isEmpty {
             menuBarProblem = .notShown(pending)
-            if !missing.isEmpty {
-                logger.error(
-                    "switched-on icons didn’t come back \(LogEvent.menuBarNotShown.tag("n=\(pending.count)"), privacy: .public)"
-                )
-            }
+            if !missing.isEmpty { logIconsNotBack(pending.count) }
         } else if isNotShown {
             menuBarProblem = nil
         }
@@ -1462,7 +1462,8 @@ final class CubbyController {
             return
         }
         isRestartingMenuBar = true
-        let checks: [Duration] = [.seconds(1), .seconds(3)]
+        // Looked for on the schedule of the list rechecks after a MenuBarAgent restart.
+        let checks = SwitchKeeper.delays[.agentRestarted] ?? [.seconds(1), .seconds(3)]
         for (index, delay) in checks.enumerated() {
             Task { [weak self] in
                 try? await Task.sleep(for: delay)
@@ -1557,12 +1558,7 @@ final class CubbyController {
             }
         }
         for (bundleID, pid) in owners + hiddenRunning where entries[bundleID] == nil && bundleID != ownID {
-            let app = info[pid]
-            entries[bundleID] = AppEntry(
-                bundleID: bundleID,
-                name: app?.localizedName ?? bundleID,
-                icon: app?.icon
-            )
+            entries[bundleID] = AppEntry(info[pid], bundleID: bundleID)
         }
         for bundleID in hidden where entries[bundleID] == nil && bundleID != ownID {
             entries[bundleID] = Self.notRunningEntry(bundleID)
@@ -1584,10 +1580,9 @@ final class CubbyController {
         var ranked: [(key: (Int, Int), entry: PanelEntry)] = items.enumerated()
             .filter { hidden.contains($0.element.bundleID) }
             .map { offset, item in
-                let app = info[item.pid]
-                let name = app?.localizedName ?? item.bundleID
-                let title = item.label.map { $0 == name ? name : "\(name) — \($0)" } ?? name
-                let entry = PanelEntry(bundleID: item.bundleID, item: item, title: title, icon: app?.icon)
+                let app = AppEntry(info[item.pid], bundleID: item.bundleID)
+                let title = item.label.map { $0 == app.name ? app.name : "\(app.name) — \($0)" } ?? app.name
+                let entry = PanelEntry(bundleID: item.bundleID, item: item, title: title, icon: app.icon)
                 return ((rank(item.bundleID), offset), entry)
             }
         var listed = Set(items.map(\.bundleID))
@@ -1605,9 +1600,9 @@ final class CubbyController {
             .sorted { $0.processIdentifier < $1.processIdentifier }
         for (offset, app) in unscanned.enumerated() {
             guard let bundleID = app.bundleIdentifier, listed.insert(bundleID).inserted else { continue }
+            let named = AppEntry(app, bundleID: bundleID)
             let entry = PanelEntry(
-                bundleID: bundleID, item: nil, pid: app.processIdentifier,
-                title: app.localizedName ?? bundleID, icon: app.icon)
+                bundleID: bundleID, item: nil, pid: app.processIdentifier, title: named.name, icon: named.icon)
             ranked.append(((rank(bundleID), items.count + offset), entry))
         }
         if showsNotRunningApps {
@@ -1632,7 +1627,7 @@ final class CubbyController {
             if let existing = entries[row] {
                 entries[row]?.isRunning = existing.isRunning || entry.isRunning
             } else if let app = running.first(where: { $0.bundleIdentifier == row }) {
-                entries[row] = AppEntry(bundleID: row, name: app.localizedName ?? row, icon: app.icon)
+                entries[row] = AppEntry(app, bundleID: row)
             } else {
                 var outer = Self.notRunningEntry(row)
                 outer.isRunning = entry.isRunning
@@ -1736,18 +1731,16 @@ final class CubbyController {
         let missing = Allowlist.missingIcon(
             isDockApp: app.activationPolicy == .regular, hasSlot: hasSlot, unlisted: unlisted.contains(bundleID))
         let name = Self.appName(bundleID)
-        let text: String
         switch missing {
         case .folded:
-            text = "Couldn’t open the menu of \(name): not enough room in the menu bar."
+            reportFailure(.noRoom(bundleID: bundleID, name: name))
         case .none:
             iconless.insert(bundleID)
             prefs.iconless = iconless
-            text = "\(name) has no menu bar icon."
+            reportFailure(.app(bundleID: bundleID, text: "\(name) has no menu bar icon."))
         case .notFound:
-            text = "Couldn’t find the menu bar icon of \(name)."
+            reportFailure(.iconNotFound(bundleID: bundleID, name: name))
         }
-        reportFailure(.app(bundleID: bundleID, text: text))
         rebuildEntries()
     }
 
@@ -1835,7 +1828,7 @@ final class CubbyController {
             case .gone:
                 rebuildEntries()
             case .noResponse:
-                reportFailure(.app(bundleID: item.bundleID, text: "\(Self.appName(item.bundleID)) isn’t responding."))
+                reportFailure(.notResponding(bundleID: item.bundleID, name: Self.appName(item.bundleID)))
             }
         }
     }
@@ -1898,7 +1891,7 @@ final class CubbyController {
                         text: "Couldn’t reach the menu bar icon of \(Self.appName(item.bundleID)): a window covers it."
                     ))
             case .noResponse:
-                reportFailure(.app(bundleID: item.bundleID, text: "\(Self.appName(item.bundleID)) isn’t responding."))
+                reportFailure(.notResponding(bundleID: item.bundleID, name: Self.appName(item.bundleID)))
             }
             return
         }
@@ -1913,7 +1906,7 @@ final class CubbyController {
                 endLoan()
                 let name = Self.appName(item.bundleID)
                 guard let slots else {
-                    reportFailure(.app(bundleID: item.bundleID, text: "Couldn’t find the menu bar icon of \(name)."))
+                    reportFailure(.iconNotFound(bundleID: item.bundleID, name: name))
                     return
                 }
                 if !slots.contains(pid) {
@@ -1923,10 +1916,7 @@ final class CubbyController {
                             bundleID: item.bundleID,
                             text: "Couldn’t open the menu of \(name): the menu bar stopped updating."))
                 } else {
-                    reportFailure(
-                        .app(
-                            bundleID: item.bundleID,
-                            text: "Couldn’t open the menu of \(name): not enough room in the menu bar."))
+                    reportFailure(.noRoom(bundleID: item.bundleID, name: name))
                 }
             }
         }
@@ -1960,5 +1950,12 @@ final class CubbyController {
 
     private static func shortcutTaken(_ combo: KeyCombo) -> String {
         "\(combo.displayString) is taken by macOS or another app. Choose another shortcut."
+    }
+}
+
+extension CubbyController.AppEntry {
+    /// Named as the app names itself, or by its bundle ID if it has no name.
+    init(_ app: NSRunningApplication?, bundleID: String) {
+        self.init(bundleID: bundleID, name: app?.localizedName ?? bundleID, icon: app?.icon)
     }
 }

@@ -202,8 +202,8 @@ package struct DrawWatch {
 /// hit-test that the element under the point is the item itself.
 public final class ItemPresser: Sendable {
 
-    /// Covers MenuBarAgent applying a list change (about 1 s) before the item is drawn.
-    static let drawTimeout: TimeInterval = 2.5
+    /// Covers MenuBarAgent applying a list change before the item is drawn.
+    static let drawTimeout = MenuBarAgentWatch.applyTimeout
     /// Reads that must repeat the previous frame: two repeats, so three equal reads in
     /// a row, mean the reveal animation has settled.
     static let equalRepeatsNeeded = 2
@@ -227,6 +227,8 @@ public final class ItemPresser: Sendable {
     static let closePollInterval: TimeInterval = 0.3
     /// Lets the window server take the mouse-up before the cursor is moved back.
     static let clickSettleDelay: TimeInterval = 0.05
+    /// How long the button stays down between the click's down and up events.
+    static let clickHoldDelay: TimeInterval = 0.03
 
     private let queue = DispatchQueue(label: "app.capybar.press", qos: .userInitiated)
 
@@ -423,9 +425,6 @@ public final class ItemPresser: Sendable {
 
     /// Levels from the hit element up to the item.
     static let hitParentDepth = 2
-    /// Levels from a MenuBarAgent element down to the app's item it wraps: on macOS 27.2
-    /// two groups wrap each item (see `MenuBarScanner.slotDepth`).
-    static let agentWrapDepth = 2
 
     /// What the system finds at the centre of `frame`: the item, an element inside a window
     /// (not MenuBarAgent's) lying over it, or anything else. Every element read here gets
@@ -450,8 +449,7 @@ public final class ItemPresser: Sendable {
             return element
         }
         func isAgent(_ element: AXUIElement) -> Bool {
-            var pid: pid_t = 0
-            return agentPID != nil && AXUIElementGetPid(element, &pid) == .success && pid == agentPID
+            agentPID != nil && MenuBarScanner.pid(of: element) == agentPID
         }
         let hitElement = bounded(hit)
         let isTheItem = isItem(
@@ -482,7 +480,7 @@ public final class ItemPresser: Sendable {
         while let (node, depth) = pending.popLast() {
             for kid in children(node) {
                 if kid == item { return true }
-                if depth + 1 < agentWrapDepth, isAgent(kid) { pending.append((kid, depth + 1)) }
+                if depth + 1 < MenuBarScanner.agentWrapDepth, isAgent(kid) { pending.append((kid, depth + 1)) }
             }
         }
         return false
@@ -701,7 +699,7 @@ public final class ItemPresser: Sendable {
         }
         let original = CGEvent(source: nil)?.location
         down.post(tap: .cghidEventTap)
-        Thread.sleep(forTimeInterval: 0.03)
+        Thread.sleep(forTimeInterval: clickHoldDelay)
         up.post(tap: .cghidEventTap)
         Thread.sleep(forTimeInterval: clickSettleDelay)
         if let original { CGWarpMouseCursorPosition(original) }
@@ -723,10 +721,7 @@ final class SystemPressEnvironment: PressEnvironment {
 
     func axPress(_ drawn: DrawnItem) -> (success: Bool, elapsed: TimeInterval) {
         guard let element = drawn.element else { return (false, 0) }
-        AXUIElementSetMessagingTimeout(element, ItemPresser.pressMessagingTimeout)
-        let started = Date()
-        let result = AXUIElementPerformAction(element, kAXPressAction as CFString)
-        return (result == .success, Date().timeIntervalSince(started))
+        return Self.timedPress(element)
     }
 
     func windowSnapshot(_ pid: pid_t) -> Set<CGWindowID> { ItemPresser.windowIDs(of: pid) }
@@ -749,6 +744,12 @@ final class SystemPressEnvironment: PressEnvironment {
 
     func pressInPlace(_ item: MenuBarItem) -> (success: Bool, elapsed: TimeInterval) {
         guard let element = ItemPresser.resolve(item) else { return (false, 0) }
+        return Self.timedPress(element)
+    }
+
+    /// AXPress with the long press timeout: a menu blocks the call while it tracks, so the
+    /// time it took tells a menu from a popover.
+    private static func timedPress(_ element: AXUIElement) -> (success: Bool, elapsed: TimeInterval) {
         AXUIElementSetMessagingTimeout(element, ItemPresser.pressMessagingTimeout)
         let started = Date()
         let result = AXUIElementPerformAction(element, kAXPressAction as CFString)

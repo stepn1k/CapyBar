@@ -48,14 +48,12 @@ public enum MenuBarScanner {
     /// sweep for one timeout per element. A healthy read takes about 15 ms.
     static let slotBudget: Duration = .milliseconds(500)
 
-    public static var isTrusted: Bool { AccessibilityTrust.isTrusted }
-
     /// Status items of every given app plus the apps whose icon is folded behind the
     /// overflow arrow, or nil when Accessibility is not granted. MenuBarAgent is read on
     /// a lane of its own while the apps are swept, so it adds no time unless it is the
     /// slowest lane.
     public static func scan(_ apps: [(pid: pid_t, bundleID: String)]) -> MenuBarScan? {
-        guard isTrusted else { return nil }
+        guard AccessibilityTrust.isTrusted else { return nil }
         let slots = Mutex([[MenuBarItem]](repeating: [], count: apps.count))
         let agentPIDs = Mutex<Set<pid_t>?>(nil)
         DispatchQueue.concurrentPerform(iterations: sweepWidth + 1) { lane in
@@ -87,14 +85,18 @@ public enum MenuBarScanner {
         return Set(folded.map(\.bundleID))
     }
 
-    /// Levels below a MenuBarAgent window where an app's element sits (two wrapping
-    /// groups on macOS 27.2). Searching no deeper keeps out the apps' own menus.
-    package static let slotDepth = 3
+    /// Groups MenuBarAgent wraps each app's item in (two on macOS 27.2).
+    package static let agentWrapDepth = 2
+    /// Levels below a MenuBarAgent window where an app's element sits: under its wrapping
+    /// groups. Searching no deeper keeps out the apps' own menus.
+    package static let slotDepth = agentWrapDepth + 1
+    /// How often `waitForItems` asks the app again.
+    static let itemPollInterval: TimeInterval = 0.05
 
     /// Whether the app has a place in MenuBarAgent's bar right now, drawn or folded
     /// behind the overflow arrow. False also when MenuBarAgent does not answer.
     public static func hasSlot(pid: pid_t) -> Bool {
-        guard isTrusted else { return false }
+        guard AccessibilityTrust.isTrusted else { return false }
         return agentSlotPIDs()?.contains(pid) ?? false
     }
 
@@ -115,10 +117,13 @@ public enum MenuBarScanner {
                 AXUIElementSetMessagingTimeout(element, messagingTimeout)
                 return elementsAttribute(element, kAXChildrenAttribute)
             },
-            pid: { element in
-                var pid: pid_t = 0
-                return AXUIElementGetPid(element, &pid) == .success ? pid : nil
-            })
+            pid: pid(of:))
+    }
+
+    /// The process that owns the element, or nil if Accessibility doesn't say.
+    static func pid(of element: AXUIElement) -> pid_t? {
+        var pid: pid_t = 0
+        return AXUIElementGetPid(element, &pid) == .success ? pid : nil
     }
 
     /// Walks MenuBarAgent's windows down to `depth` levels. MenuBarAgent's own elements
@@ -169,7 +174,7 @@ public enum MenuBarScanner {
         while true {
             let found = items(pid: pid, bundleID: bundleID)
             if !found.isEmpty || Date() >= deadline { return found }
-            Thread.sleep(forTimeInterval: 0.05)
+            Thread.sleep(forTimeInterval: itemPollInterval)
         }
     }
 

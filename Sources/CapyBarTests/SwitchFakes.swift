@@ -106,7 +106,7 @@ final class FakeAllowListStore: AllowListStore {
     func set(_ key: String, allowed: Bool) {
         var list = raw
         for index in stride(from: 0, to: list.count - 1, by: 2) {
-            guard ((list[index] as? [String: Any])?["bundle"] as? [String: Any])?["_0"] as? String == key,
+            guard bundleID(of: list[index]) == key,
                 var entry = list[index + 1] as? [String: Any]
             else { continue }
             entry["isAllowed"] = allowed
@@ -125,7 +125,7 @@ final class FakeAllowListStore: AllowListStore {
         var list = raw
         var index = 0
         while index + 1 < list.count {
-            if ((list[index] as? [String: Any])?["bundle"] as? [String: Any])?["_0"] as? String == key {
+            if bundleID(of: list[index]) == key {
                 list.removeSubrange(index...index + 1)
             } else {
                 index += 2
@@ -140,4 +140,9 @@ final class FakeAllowListStore: AllowListStore {
 @MainActor
 func holdsNothingOff(_ prefs: Preferences) -> Bool {
     prefs.switchLedger.states.values.allSatisfy { $0 == .released }
+}
+
+/// The bundle ID of one raw list key, `{"bundle": {"_0": id}}`, nil for any other key.
+private func bundleID(of key: Any) -> String? {
+    ((key as? [String: Any])?["bundle"] as? [String: Any])?["_0"] as? String
 }
