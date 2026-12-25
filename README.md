@@ -96,8 +96,7 @@ CapyBar removes the icons of the apps you choose from the menu bar. Click the ca
 Or install it with [Homebrew](https://brew.sh):
 
 ```bash
-brew tap stepn1k/capybar https://github.com/stepn1k/CapyBar
-brew install --cask stepn1k/capybar/capybar
+brew install --cask capybar
 ```
 
 `brew upgrade --cask capybar` updates it.

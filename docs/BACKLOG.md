@@ -18,7 +18,7 @@ See [CubbyController](../Sources/CapyBar/CubbyController.swift) and [MenuBarScan
 
 After a crash there may be no running copy for Homebrew to quit. Running `brew uninstall --cask --zap capybar` can then delete `switchedOffEntries` while the system switches remain off.
 
-- [ ] Update the [README](../README.md), [website](../site/index.html) and [cask caveats](../Casks/capybar.rb). Before using `--zap`, reopen CapyBar while holding Option or choose **Show All Icons**, confirm the icons are back, then quit.
+- [ ] Update the [README](../README.md) and [website](../site/index.html). Before using `--zap`, reopen CapyBar while holding Option or choose **Show All Icons**, confirm the icons are back, then quit.
 - [ ] Include the recovery path if CapyBar cannot open the list or has already been removed. Switch the affected apps back on in **System Settings › Menu Bar**.
 
 ### 3. Open an icon when the menu bar is full

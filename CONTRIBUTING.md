@@ -51,7 +51,7 @@ Push a branch to your fork and open a pull request against `main`. In the descri
 - for changes to the UI, a screenshot or a short GIF;
 - for changes to hiding, the result of `scripts/check-reliability.sh agent` and `quit` (see [Reliability](docs/RELIABILITY.md)), or that you didn't run them.
 
-Leave the version in `Resources/Info.plist` and `Casks/capybar.rb` as they are: the maintainer and the release workflow set them.
+Leave the version in `Resources/Info.plist` as it is: the maintainer sets it.
 
 ## Releases
 
