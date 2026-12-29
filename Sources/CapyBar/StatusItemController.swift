@@ -44,7 +44,7 @@ final class StatusItemController: NSObject, NSPopoverDelegate {
             rootView: PanelView(
                 controller: controller,
                 open: { [weak self] entry, secondary in self?.openEntry(entry, secondary: secondary) },
-                openVPN: { [weak self] in self?.openVPN() },
+                openVPN: { [weak self] in self?.openVPN($0) },
                 cellMoved: { [weak self] id, frame in self?.cellFrames[id] = frame },
                 searchField: searchField))
         // Without this NSPopover lays itself out for its default 320×320 content and keeps
@@ -229,8 +229,8 @@ final class StatusItemController: NSObject, NSPopoverDelegate {
                 openEntry(controller.panelEntries[index], secondary: false)
             }
             return true
-        case .activate(.vpn):
-            openVPN()
+        case .activate(.vpn(let id)):
+            openVPN(id)
             return true
         case .activate(.update):
             Updater.shared.openDownloadPage()
@@ -243,22 +243,20 @@ final class StatusItemController: NSObject, NSPopoverDelegate {
         }
     }
 
-    /// Hovering the icon reminds of the shortcut and names the connected VPN.
+    /// Hovering the icon reminds of the shortcut and names all connected VPNs.
     private func updateToolTip() {
         let title = controller.hotkey.map { "CapyBar (\($0.displayString))" } ?? "CapyBar"
         statusItem.button?.toolTip = ([title] + statusLines).joined(separator: "\n")
     }
 
     private var statusLines: [String] {
-        var lines: [String] = []
-        if let vpn = controller.vpn, vpn.isConnected { lines.append("\(vpn.name) connected") }
-        return lines
+        controller.vpns.filter(\.isConnected).map { "\($0.name) connected" }
     }
 
     /// The shield while a VPN is connected.
     private func statusChanged() {
-        icon?.shield = controller.vpn?.isConnected == true
         let lines = statusLines
+        icon?.shield = !lines.isEmpty
         statusItem.button?.setAccessibilityValue(lines.isEmpty ? nil : lines.joined(separator: ", "))
         updateToolTip()
     }
@@ -272,9 +270,11 @@ final class StatusItemController: NSObject, NSPopoverDelegate {
     }
 
     /// The VPN row in the panel: like an icon, it closes the panel and opens the menu.
-    private func openVPN() {
-        guard controller.acceptsOpen else { return }
-        closeThen { controller.openVPNApp() }
+    private func openVPN(_ id: String) {
+        guard controller.acceptsOpen, let app = controller.vpns.first(where: { $0.id == id })?.appBundleID else {
+            return
+        }
+        closeThen { controller.openVPNApp(app) }
     }
 
     /// Closes the panel, then acts. The panel is marked closed before the action: AppKit

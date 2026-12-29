@@ -18,6 +18,7 @@ package final class NetworkWatch {
         "State:/Network/Global/IPv4",
         "Setup:/Network/Global/IPv4",
         "State:/Network/Interface/[^/]+/IPv4",
+        "State:/Network/Service/[^/]+/IPv4",
         "State:/Network/Service/[^/]+/VPN",
         "Setup:/Network/Service/[^/]+",
         "Setup:/Network/Service/[^/]+/(Interface|VPN)",
@@ -141,7 +142,7 @@ package final class NetworkWatch {
             guard let interface = component(key) else { continue }
             snapshot.ipv4[interface] = value(key)?["Addresses"] as? [String] ?? []
         }
-        // Services in their System Settings order, so the first VPN shown is stable.
+        // Services in their System Settings order.
         let order = value("Setup:/Network/Global/IPv4")?["ServiceOrder"] as? [String] ?? []
         let rank = Dictionary(order.enumerated().map { ($1, $0) }, uniquingKeysWith: { first, _ in first })
         let serviceIDs = keys("Setup:/Network/Service/[^/]+/Interface").compactMap(component)
@@ -154,7 +155,22 @@ package final class NetworkWatch {
             let name = service["UserDefinedName"] as? String ?? VPNStatus.unnamed
             let provider = value("\(base)/VPN")?["NEProviderBundleIdentifier"] as? String
             snapshot.services.append(
-                VPNService(name: name, providerBundleID: provider, isConnected: isConnected(id)))
+                VPNService(id: id, name: name, providerBundleID: provider, isConnected: isConnected(id)))
+        }
+        // Secure Client can publish only a live service, with no VPN in Setup. Its socket
+        // filter alone doesn't mean a tunnel is up.
+        let cisco = VPNService.ciscoID
+        if let state = value("State:/Network/Service/\(cisco)/IPv4"),
+            let interface = state["InterfaceName"] as? String, VPNStatus.isTunnel(interface),
+            let addresses = state["Addresses"] as? [String], addresses.contains(where: VPNStatus.isRoutable),
+            !snapshot.services.contains(where: { service in
+                if service.id == cisco { return true }
+                // A disconnected service can still reference a tunnel now used by Cisco.
+                guard service.isConnected else { return false }
+                return value("State:/Network/Service/\(service.id)/IPv4")?["InterfaceName"] as? String == interface
+            })
+        {
+            snapshot.services.append(VPNService(id: cisco, name: "Cisco Secure Client", isConnected: true))
         }
         return snapshot
     }

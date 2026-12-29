@@ -18,7 +18,7 @@ package struct PanelNavigator: Equatable, Sendable {
     /// The parts of the panel Tab and the arrows move between, in panel order. Settings
     /// stay last; a zone beside the gear must also be left out of `lowerZones`.
     package enum Zone: Equatable, Sendable {
-        case icons, vpn, update, settings
+        case icons, vpn(String), update, settings
         /// The row that offers to restart the menu bar when it stopped updating.
         case restartMenuBar
         /// The buttons that stand in for the icons or sit under them: Hide Again while
@@ -35,7 +35,7 @@ package struct PanelNavigator: Equatable, Sendable {
         package var resume = false
         package var chooseApps = false
         package var restartMenuBar = false
-        package var vpn = false
+        package var vpnIDs: [String] = []
         package var update = false
         package var moveToApplications = false
         /// Settings are open. They always have rows: their own switches.
@@ -46,15 +46,17 @@ package struct PanelNavigator: Equatable, Sendable {
     /// The zones in panel order. The gear sits beside the icons (or what stands in for
     /// them), so it comes right after them, before the rows under them.
     package static func zones(for shown: Shown) -> [Zone] {
-        let all: [(Bool, Zone)] = [
-            (shown.icons, .icons), (shown.resume, .resume), (shown.chooseApps, .chooseApps),
-            (true, .settings),
-            (shown.restartMenuBar, .restartMenuBar),
-            (shown.vpn, .vpn), (shown.update, .update),
-            (shown.moveToApplications, .moveToApplications),
-            (shown.settings, .settingsRows),
-        ]
-        return all.filter(\.0).map(\.1)
+        var zones: [Zone] = []
+        if shown.icons { zones.append(.icons) }
+        if shown.resume { zones.append(.resume) }
+        if shown.chooseApps { zones.append(.chooseApps) }
+        zones.append(.settings)
+        if shown.restartMenuBar { zones.append(.restartMenuBar) }
+        zones += shown.vpnIDs.map(Zone.vpn)
+        if shown.update { zones.append(.update) }
+        if shown.moveToApplications { zones.append(.moveToApplications) }
+        if shown.settings { zones.append(.settingsRows) }
+        return zones
     }
 
     package enum Key: Equatable, Sendable {

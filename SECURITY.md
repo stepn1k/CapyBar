@@ -25,7 +25,7 @@ CapyBar will never use this permission to read your files, messages or what you 
 - **Restart Menu Bar, only when you click it.** The button ends MenuBarAgent, the process that draws the menu bar (`SIGTERM`), and macOS starts it again at once. CapyBar never does this by itself. [When it is offered](docs/HOW_IT_WORKS.md#when-the-menu-bar-stops-following-the-list).
 - **No Screen & System Audio Recording, no Input Monitoring.** The panel shows app icons, not captures of the menu bar, and the global shortcut uses Carbon `RegisterEventHotKey`, which sees only its own key combination.
 - **No network by default.** No analytics or accounts. The only request CapyBar ever makes is the update check: when you choose Check for Updates or turn on automatic checks, it downloads `version.json` from the latest GitHub release over HTTPS, without cookies.
-- **Network state, read locally.** To show VPN status, CapyBar reads which VPNs are set up and whether one is connected from macOS's System Configuration. Nothing from it is stored or sent.
+- **Network state, read locally.** To show VPN status, CapyBar reads VPN profiles, their connection states and tunnel interfaces and addresses from macOS's System Configuration. Nothing from it is stored or sent.
 - **Stored data.** All of it is in `UserDefaults` (`app.capybar.CapyBar`):
   - the apps it has seen, which are hidden, their order, and which way opens each app's menu;
   - a few settings, and your shortcut if you set one;

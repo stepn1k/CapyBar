@@ -60,8 +60,8 @@ Turn on Hide for an app and its icon leaves the menu bar. Click the capybara to 
   <tr>
     <td width="55%" align="center"><br><img src="docs/vpn.png" width="100%" alt="The capybara wears a shield. The panel shows the connected VPN under the hidden icons."><br><br></td>
     <td width="45%" valign="middle">
-      <h3>See your VPN</h3>
-      <p>The capybara wears a shield while a VPN is on. The VPN stays in the panel, even with its own icon hidden.</p>
+      <h3>See your VPNs</h3>
+      <p>The capybara wears a shield while any VPN is on. The panel lists each VPN and its status, connected ones first, even when their icons are hidden.</p>
     </td>
   </tr>
   <tr>

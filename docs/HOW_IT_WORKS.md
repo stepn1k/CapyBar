@@ -113,7 +113,11 @@ A delivered press is never repeated another way, so an icon that acts on a click
 
 ## VPN
 
-CapyBar reads VPNs from the System Configuration dynamic store: configd reports every change to the network keys CapyBar reads, and each VPN service reports its own status, so nothing polls, nothing is sent anywhere and no permission is needed. A VPN that System Settings reports as connected counts first. Otherwise a tunnel counts once it carries the default route or has a real IPv4 address, since macOS keeps idle tunnels of its own (iCloud Private Relay and the like). While one is connected, the capybara icon shows a shield. The panel's VPN row opens the VPN app's menu like any hidden icon; the app is found from its Network Extension's bundle ID. With no VPN connected, the row shows the first one whose app is installed, as off. **VPN status** in settings turns both off.
+CapyBar reads VPNs from the System Configuration dynamic store. configd reports changes to the network keys CapyBar reads, and each VPN service reports its own status. Nothing polls, nothing is sent anywhere and no permission is needed.
+
+The panel lists connected VPNs first, then disconnected profiles, in System Settings order within each group. A row opens the app's menu when CapyBar can identify the app from its Network Extension. Cisco Secure Client can publish a live tunnel without a configured service. In that case its row appears while `com.cisco.anyconnect` reports a tunnel with a real IPv4 address and opens the Secure Client app's menu if installed.
+
+When no service reports a connection, a tunnel carrying the default route or a real IPv4 address adds a generic VPN row. macOS keeps idle tunnels of its own, so an interface alone doesn't count. The shield appears while any VPN is on. Hover over it for the connected names. **VPN status** in settings turns off the rows and shield together.
 
 ## Shortcut and search
 

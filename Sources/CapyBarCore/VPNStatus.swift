@@ -2,12 +2,15 @@ import Foundation
 
 /// A VPN set up in System Settings, as SystemConfiguration describes it.
 package struct VPNService: Equatable, Sendable {
+    static let ciscoID = "com.cisco.anyconnect"
+    package let id: String
     package var name: String
     /// The Network Extension that runs it, for VPN apps; nil for VPNs built into macOS.
     package var providerBundleID: String?
     package var isConnected: Bool
 
-    package init(name: String, providerBundleID: String? = nil, isConnected: Bool) {
+    package init(id: String, name: String, providerBundleID: String? = nil, isConnected: Bool) {
+        self.id = id
         self.name = name
         self.providerBundleID = providerBundleID
         self.isConnected = isConnected
@@ -30,15 +33,16 @@ package struct NetworkSnapshot: Equatable, Sendable {
     }
 }
 
-/// What CapyBar shows about the VPN: a shield on the capybara while one is connected,
-/// and a row in the panel that opens the VPN app's menu.
-package struct VPNStatus: Equatable, Sendable {
+/// One row per service. Profiles can share a name and even the same app.
+package struct VPNStatus: Identifiable, Equatable, Sendable {
+    package let id: String
     package var isConnected: Bool
     package var name: String
     /// The installed app whose menu bar icon controls this VPN, when one is known.
     package var appBundleID: String?
 
-    package init(isConnected: Bool, name: String, appBundleID: String? = nil) {
+    package init(id: String, isConnected: Bool, name: String, appBundleID: String? = nil) {
+        self.id = id
         self.isConnected = isConnected
         self.name = name
         self.appBundleID = appBundleID
@@ -49,30 +53,23 @@ package struct VPNStatus: Equatable, Sendable {
 
     private static let tunnelPrefixes = ["utun", "ipsec", "ppp", "tun", "tap", "wg"]
 
-    /// Nil when there is nothing to show: no VPN set up and no tunnel up.
-    ///
-    /// A VPN that System Settings reports as connected wins. Otherwise a tunnel counts
-    /// once it carries the default route or has a real IPv4 address: macOS keeps several
-    /// idle `utun`s of its own (iCloud Private Relay and the like) with link-local IPv6
-    /// only, so their mere presence means nothing. Without either, the first VPN whose
-    /// app is installed is shown as off, so its menu is one click away.
-    ///
-    /// - Parameter isApp: whether an app with this bundle ID is installed.
-    package static func evaluate(_ network: NetworkSnapshot, isApp: (String) -> Bool) -> VPNStatus? {
-        func status(_ service: VPNService, connected: Bool) -> VPNStatus {
-            VPNStatus(
-                isConnected: connected, name: service.name,
-                appBundleID: service.providerBundleID.flatMap { appBundleID(forProvider: $0, isApp: isApp) })
+    /// Connected services first, in System Settings order within each group.
+    package static func evaluate(_ network: NetworkSnapshot, isApp: (String) -> Bool) -> [VPNStatus] {
+        var rows = network.services.map { service in
+            let app: String?
+            if service.id == VPNService.ciscoID {
+                let client = "com.cisco.secureclient.gui"
+                app = isApp(client) ? client : nil
+            } else {
+                app = service.providerBundleID.flatMap { appBundleID(forProvider: $0, isApp: isApp) }
+            }
+            return VPNStatus(id: service.id, isConnected: service.isConnected, name: service.name, appBundleID: app)
         }
-        if let service = network.services.first(where: \.isConnected) {
-            return status(service, connected: true)
+        // A tunnel alone can't tell us which profile owns it. Avoid counting a named VPN twice.
+        if !rows.contains(where: \.isConnected), isTunnelUp(network) {
+            rows.append(VPNStatus(id: "unnamed", isConnected: true, name: unnamed))
         }
-        if isTunnelUp(network) {
-            // A VPN app not set up in System Settings (a command-line WireGuard, say).
-            return VPNStatus(isConnected: true, name: unnamed)
-        }
-        let candidates = network.services.map { status($0, connected: false) }
-        return candidates.first { $0.appBundleID != nil } ?? candidates.first
+        return rows.sorted { $0.isConnected && !$1.isConnected }
     }
 
     static func isTunnelUp(_ network: NetworkSnapshot) -> Bool {

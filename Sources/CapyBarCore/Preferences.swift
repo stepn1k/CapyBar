@@ -51,7 +51,7 @@ package final class Preferences {
         ])
     }
 
-    /// A shield on the capybara while a VPN is connected, and the VPN's row in the panel.
+    /// A shield while any VPN is connected, and a row per VPN in the panel.
     /// On by default: without a VPN set up it shows nothing.
     package var showsVPNStatus: Bool {
         get { defaults.bool(forKey: Key.showsVPNStatus) }

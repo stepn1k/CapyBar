@@ -118,8 +118,8 @@ struct SettingsSection: View {
             OptionTile("VPN status", symbol: "checkmark.shield", isOn: $controller.showsVPNStatus)
                 .help(
                     """
-                    Add a shield to the capybara icon while a VPN is connected, and a row under the \
-                    icons that opens the VPN app’s menu. CapyBar reads this from macOS; nothing is sent.
+                    Show each VPN’s status and a shield while any VPN is connected. Click a row to open \
+                    its app’s menu when available. CapyBar reads this from macOS; nothing is sent.
                     """)
         case .checksForUpdates:
             // It checks and points to the download, it never installs: hence "check" and a

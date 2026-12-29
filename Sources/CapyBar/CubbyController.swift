@@ -124,7 +124,7 @@ final class CubbyController {
         }
     }
 
-    /// A shield on the capybara while a VPN is connected, and the VPN's row in the panel.
+    /// A shield while any VPN is connected, and a row per VPN in the panel.
     var showsVPNStatus: Bool {
         didSet {
             guard showsVPNStatus != oldValue else { return }
@@ -133,7 +133,7 @@ final class CubbyController {
                 networkWatch.start()
             } else {
                 networkWatch.stop()
-                setVPN(nil)
+                setVPNs([])
             }
         }
     }
@@ -149,9 +149,8 @@ final class CubbyController {
     /// Called when `menuBarIcon` changes, so the status item can redraw itself.
     @ObservationIgnored var onMenuBarIconChange: (() -> Void)?
 
-    /// The VPN to show; nil when none is set up or showing it is off.
-    private(set) var vpn: VPNStatus?
-    /// Called when `vpn` changes, so the status item can redraw the capybara.
+    private(set) var vpns: [VPNStatus] = []
+    /// Redraw the shield and update the names in its tooltip.
     @ObservationIgnored var onVPNChange: (() -> Void)?
 
     /// Reset when the panel closes.
@@ -229,7 +228,7 @@ final class CubbyController {
         shown.resume = isPaused
         shown.chooseApps = showsChooseApps
         shown.restartMenuBar = menuBarProblem != nil
-        shown.vpn = vpn != nil && canOpenVPNApp && !isBusy
+        if !isBusy { shown.vpnIDs = vpns.filter { $0.appBundleID != nil }.map(\.id) }
         shown.update = Updater.shared.available != nil
         shown.moveToApplications = canMoveToApplications
         shown.settings = showsSettings
@@ -827,27 +826,24 @@ final class CubbyController {
 
     private func networkChanged(_ snapshot: NetworkSnapshot) {
         guard showsVPNStatus else { return }
-        setVPN(
+        setVPNs(
             VPNStatus.evaluate(snapshot) { NSWorkspace.shared.urlForApplication(withBundleIdentifier: $0) != nil })
     }
 
-    private func setVPN(_ status: VPNStatus?) {
-        guard status != vpn else { return }
-        if status?.isConnected != vpn?.isConnected {
-            let state = status?.isConnected == true ? "connected" : "not connected"
+    private func setVPNs(_ statuses: [VPNStatus]) {
+        guard statuses != vpns else { return }
+        let connected = statuses.contains(where: \.isConnected)
+        if connected != vpns.contains(where: \.isConnected) {
+            let state = connected ? "connected" : "not connected"
             logger.info("VPN \(state, privacy: .public)")
         }
-        vpn = status
+        vpns = statuses
         onVPNChange?()
     }
 
-    /// The VPN's row in the panel can open the VPN app's menu.
-    var canOpenVPNApp: Bool { vpn?.appBundleID != nil }
-
     /// Opens the VPN app's menu bar icon like any hidden one, whether CapyBar hides it or
     /// not; starts the app when it isn't running.
-    func openVPNApp() {
-        guard let bundleID = vpn?.appBundleID else { return }
+    func openVPNApp(_ bundleID: String) {
         lastClick = .now
         if let entry = panelEntries.first(where: { $0.bundleID == bundleID && $0.isRunning }) {
             open(entry)

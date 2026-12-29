@@ -175,7 +175,7 @@ func keyboardTests() {
         check(!nav.isComposing, "closing the panel drops it too")
 
         var onRow = navigator()
-        onRow.setZones([.icons, .settings, .vpn])
+        onRow.setZones([.icons, .settings, .vpn("work")])
         _ = onRow.handle(.tab)
         _ = onRow.handle(.tab)
         onRow.edit("", isComposing: true)
@@ -300,7 +300,7 @@ func keyboardTests() {
     section("Keyboard: Tab moves between zones")
     do {
         var nav = navigator()
-        nav.setZones([.icons, .settings, .vpn, .update])
+        nav.setZones([.icons, .settings, .vpn("work"), .update])
         check(nav.focus == nil && nav.isOnIcons, "nothing chosen yet: the keys go to the icons")
         check(nav.handle(.tab) == .handled && nav.focus == .icons, "Tab from nothing: the icons")
         check(title(nav) == "Raycast", "arriving at the icons selects the first")
@@ -308,11 +308,11 @@ func keyboardTests() {
         _ = nav.handle(.tab)
         check(nav.focus == .settings && nav.handle(.returnKey) == .activate(.settings), "Tab: the gear")
         _ = nav.handle(.tab)
-        check(nav.focus == .vpn && !nav.isOnIcons, "Tab: the VPN row")
-        check(nav.handle(.returnKey) == .activate(.vpn), "Return presses the VPN row")
-        check(nav.handle(.space) == .activate(.vpn), "so does Space")
+        check(nav.focus == .vpn("work") && !nav.isOnIcons, "Tab: the VPN row")
+        check(nav.handle(.returnKey) == .activate(.vpn("work")), "Return presses the VPN row")
+        check(nav.handle(.space) == .activate(.vpn("work")), "so does Space")
         check(nav.handle(.down) == .handled && nav.focus == .update, "↓ from the VPN row: the update row")
-        check(nav.handle(.up) == .handled && nav.focus == .vpn, "↑ back")
+        check(nav.handle(.up) == .handled && nav.focus == .vpn("work"), "↑ back")
         _ = nav.handle(.tab)
         check(nav.focus == .update, "Tab: the update row")
         _ = nav.handle(.tab)
@@ -322,27 +322,27 @@ func keyboardTests() {
         check(nav.handle(.escape) == .close, "Escape still closes")
 
         var fresh = navigator()
-        fresh.setZones([.icons, .settings, .vpn])
+        fresh.setZones([.icons, .settings, .vpn("work")])
         _ = fresh.handle(.backTab)
-        check(fresh.focus == .vpn, "⇧Tab from nothing: the last zone")
+        check(fresh.focus == .vpn("work"), "⇧Tab from nothing: the last zone")
 
         var fromShortcut = navigator()
-        fromShortcut.setZones([.icons, .settings, .vpn])
+        fromShortcut.setZones([.icons, .settings, .vpn("work")])
         fromShortcut.openSearch()
         check(title(fromShortcut) == "Raycast", "set up: the shortcut selected the first icon")
         _ = fromShortcut.handle(.tab)
         check(fromShortcut.focus == .settings, "an icon already selected: the first Tab goes on to the gear")
         var arrowed = navigator()
-        arrowed.setZones([.icons, .settings, .vpn])
+        arrowed.setZones([.icons, .settings, .vpn("work")])
         _ = arrowed.handle(.right)
         _ = arrowed.handle(.backTab)
-        check(arrowed.focus == .vpn, "⇧Tab from a selected icon: the last zone")
+        check(arrowed.focus == .vpn("work"), "⇧Tab from a selected icon: the last zone")
     }
 
     section("Keyboard: typing from a row goes back to the icons")
     do {
         var nav = navigator()
-        nav.setZones([.icons, .settings, .vpn])
+        nav.setZones([.icons, .settings, .vpn("work")])
         _ = nav.handle(.tab)
         _ = nav.handle(.tab)
         nav.edit("sl")
@@ -359,17 +359,19 @@ func keyboardTests() {
     section("Keyboard: zones come and go")
     do {
         var nav = navigator()
-        nav.setZones([.icons, .settings, .vpn, .update])
+        nav.setZones([.icons, .settings, .vpn("work"), .update])
         _ = nav.handle(.backTab)
         check(nav.focus == .update, "set up: the update row")
-        nav.setZones([.icons, .settings, .vpn])
+        nav.setZones([.icons, .settings, .vpn("work")])
         check(nav.focus == nil && nav.isOnIcons, "the row left: the focus goes back to the icons")
 
         var bare = PanelNavigator(titles: [], columns: 4)
-        bare.setZones([.settings, .vpn])
+        bare.setZones([.settings, .vpn("work")])
         _ = bare.handle(.tab)
         _ = bare.handle(.tab)
-        check(bare.focus == .vpn && bare.handle(.returnKey) == .activate(.vpn), "no icons: Tab still reaches the rows")
+        check(
+            bare.focus == .vpn("work") && bare.handle(.returnKey) == .activate(.vpn("work")),
+            "no icons: Tab still reaches the rows")
         var empty = PanelNavigator(titles: [], columns: 4)
         empty.setZones([])
         check(empty.handle(.tab) == .handled && empty.focus == nil, "no zones: Tab does nothing")
@@ -408,7 +410,8 @@ func keyboardTests() {
     do {
         // Rows of four: Raycast…1Password, Slack…LuLu, Codex.
         var nav = navigator()
-        nav.setZones([.icons, .settings, .vpn, .update, .settingsRows], rows: ["a1", "t1", "t2", "r1"], tiles: 1..<3)
+        nav.setZones(
+            [.icons, .settings, .vpn("work"), .update, .settingsRows], rows: ["a1", "t1", "t2", "r1"], tiles: 1..<3)
         nav.beginKeyboardUse()
         _ = nav.handle(.right)
         _ = nav.handle(.right)
@@ -424,7 +427,8 @@ func keyboardTests() {
         _ = nav.handle(.down)
         _ = nav.handle(.down)
         check(title(nav) == "Codex", "↓ into a short last row lands on its last icon")
-        check(nav.handle(.down) == .handled && nav.focus == .vpn, "↓ from the last row: the row under the icons")
+        check(
+            nav.handle(.down) == .handled && nav.focus == .vpn("work"), "↓ from the last row: the row under the icons")
         _ = nav.handle(.down)
         check(nav.focus == .update, "↓ the next row")
         _ = nav.handle(.down)
@@ -439,7 +443,7 @@ func keyboardTests() {
         check(nav.isOnIcons && title(nav) == "Codex", "↑ from the first row under the icons: the icon left")
         _ = nav.handle(.tab)
         check(nav.focus == .settings, "Tab still works")
-        check(nav.handle(.down) == .handled && nav.focus == .vpn, "↓ from the gear: the row under the icons")
+        check(nav.handle(.down) == .handled && nav.focus == .vpn("work"), "↓ from the gear: the row under the icons")
         check(nav.handle(.up) == .handled && nav.isOnIcons, "and ↑ goes to the icons")
 
         var oneRow = PanelNavigator(titles: ["A", "B"], columns: 4)
@@ -459,22 +463,22 @@ func keyboardTests() {
         check(title(manyRows) == "Codex", "several rows: ← from the first icon wraps to the last, past the gear")
 
         var paused = PanelNavigator(titles: [], columns: 4)
-        paused.setZones([.resume, .settings, .vpn])
+        paused.setZones([.resume, .settings, .vpn("work")])
         check(paused.handle(.down) == .handled && paused.focus == .resume, "no icons: an arrow starts at the top")
         _ = paused.handle(.right)
         check(paused.focus == .settings, "→ from Hide Again: the gear")
         _ = paused.handle(.left)
         check(paused.focus == .resume, "← back")
         _ = paused.handle(.down)
-        check(paused.focus == .vpn, "↓ the row under it")
+        check(paused.focus == .vpn("work"), "↓ the row under it")
         _ = paused.handle(.up)
         check(paused.focus == .resume, "↑ back to Hide Again")
 
         var search = navigator()
-        search.setZones([.icons, .settings, .vpn])
+        search.setZones([.icons, .settings, .vpn("work")])
         search.edit("zzz")
         check(search.results.isEmpty && search.handle(.down) == .handled, "set up: nothing matches")
-        check(search.focus == .vpn, "nothing matches: ↓ still goes on")
+        check(search.focus == .vpn("work"), "nothing matches: ↓ still goes on")
         check(search.handle(.up) == .handled && search.focus == .settings, "↑ back: the gear, not empty icons")
         var searchNoRows = navigator()
         searchNoRows.setZones([.icons, .settings])
@@ -521,11 +525,12 @@ func keyboardTests() {
 
         // No apps: the tiles come first, right under the rows above settings.
         var noApps = navigator()
-        noApps.setZones([.icons, .settings, .vpn, .settingsRows], rows: ["t1", "t2", "t3", "r1"], tiles: 0..<3)
+        noApps.setZones(
+            [.icons, .settings, .vpn("work"), .settingsRows], rows: ["t1", "t2", "t3", "r1"], tiles: 0..<3)
         tabIntoSettings(&noApps)
         _ = noApps.handle(.right)
         check(noApps.rowID == "t2", "set up: the second tile")
-        check(noApps.handle(.up) == .handled && noApps.focus == .vpn, "↑ from a tile: the row above settings")
+        check(noApps.handle(.up) == .handled && noApps.focus == .vpn("work"), "↑ from a tile: the row above settings")
         _ = noApps.handle(.down)
         check(noApps.focus == .settingsRows && noApps.rowID == "t2", "↓ back: the tile ↑ left, not the first")
         var tooMany = navigator()
@@ -642,7 +647,7 @@ func keyboardTests() {
         var nav = navigator()
         // Two apps, three tiles, a card of two rows.
         let rows = ["a1", "a2", "t1", "t2", "t3", "r1", "r2"]
-        nav.setZones([.icons, .settings, .vpn, .settingsRows], rows: rows, tiles: 2..<5)
+        nav.setZones([.icons, .settings, .vpn("work"), .settingsRows], rows: rows, tiles: 2..<5)
         tabIntoSettings(&nav)
         check(nav.rowID == "a1", "Tab into settings: the first app")
         _ = nav.handle(.down)
@@ -656,7 +661,7 @@ func keyboardTests() {
         _ = nav.handle(.backTab)
         check(nav.rowID == "a1", "⇧Tab from the tiles: the first app")
         _ = nav.handle(.backTab)
-        check(nav.focus == .vpn, "⇧Tab from the first part: out to the row above")
+        check(nav.focus == .vpn("work"), "⇧Tab from the first part: out to the row above")
         _ = nav.handle(.tab)
         check(nav.focus == .settingsRows && nav.rowID == "a1", "Tab back in: the first part again")
         _ = nav.handle(.tab)
@@ -671,12 +676,27 @@ func keyboardTests() {
     do {
         var shown = PanelNavigator.Shown()
         shown.icons = true
-        shown.vpn = true
+        shown.vpnIDs = ["work", "home"]
         shown.update = true
         shown.moveToApplications = true
         check(
-            PanelNavigator.zones(for: shown) == [.icons, .settings, .vpn, .update, .moveToApplications],
+            PanelNavigator.zones(for: shown) == [
+                .icons, .settings, .vpn("work"), .vpn("home"), .update, .moveToApplications,
+            ],
             "icons, gear, then the rows under them")
+        var nav = PanelNavigator(titles: ["Mail"], columns: 4)
+        nav.setZones(PanelNavigator.zones(for: shown))
+        _ = nav.handle(.tab)
+        _ = nav.handle(.tab)
+        _ = nav.handle(.down)
+        check(nav.focus == .vpn("work"), "↓ from the gear reaches the first VPN")
+        _ = nav.handle(.down)
+        shown.vpnIDs.reverse()
+        nav.setZones(PanelNavigator.zones(for: shown))
+        check(nav.handle(.returnKey) == .activate(.vpn("home")), "the selected VPN follows a status change")
+        shown.vpnIDs = ["work"]
+        nav.setZones(PanelNavigator.zones(for: shown))
+        check(nav.focus == nil, "removing a VPN never transfers focus to a different profile")
         shown.settings = true
         check(PanelNavigator.zones(for: shown).last == .settingsRows, "open settings come last, as drawn")
         check(PanelNavigator.zones(for: PanelNavigator.Shown()) == [.settings], "the gear is always there")
@@ -749,9 +769,9 @@ func keyboardTests() {
     section("Keyboard: Return never presses what was not chosen")
     do {
         var nav = navigator()
-        nav.setZones([.icons, .settings, .vpn])
+        nav.setZones([.icons, .settings, .vpn("work")])
         _ = nav.handle(.backTab)
-        check(nav.focus == .vpn, "set up: the VPN row")
+        check(nav.focus == .vpn("work"), "set up: the VPN row")
         nav.setZones([.icons, .settings])
         check(nav.focus == nil, "the VPN row went")
         check(nav.handle(.returnKey) == .handled, "Return does not open an icon instead")

@@ -17,7 +17,7 @@ struct PanelView: View {
     let controller: CubbyController
     /// Opens the entry's menu, or starts its app when it is not running.
     let open: (CubbyController.PanelEntry, Bool) -> Void
-    let openVPN: () -> Void
+    let openVPN: (String) -> Void
     /// Reports where an icon sits in the panel (`PanelView.space`), by entry ID.
     let cellMoved: (String, CGRect?) -> Void
     let searchField: SearchTextField
@@ -65,12 +65,9 @@ struct PanelView: View {
                                 text: problemText(problem), isRestarting: controller.isRestartingMenuBar,
                                 isFocused: controller.panelFocus == .restartMenuBar, restart: controller.restartMenuBar)
                         }
-                        if let vpn = controller.vpn {
-                            VPNRow(
-                                vpn: vpn, canOpen: controller.canOpenVPNApp,
-                                isFocused: controller.panelFocus == .vpn, open: openVPN
-                            )
-                            .disabled(controller.isBusy)
+                        if !controller.vpns.isEmpty {
+                            VPNRows(vpns: controller.vpns, focus: controller.panelFocus, open: openVPN)
+                                .disabled(controller.isBusy)
                         }
                         if let update = Updater.shared.available {
                             UpdateRow(version: update.version, isFocused: controller.panelFocus == .update) {
@@ -121,7 +118,7 @@ struct PanelView: View {
     private var isReady: Bool { controller.isReady && !controller.asksForIndicatorFile }
 
     private var hasRows: Bool {
-        controller.menuBarProblem != nil || controller.vpn != nil
+        controller.menuBarProblem != nil || !controller.vpns.isEmpty
             || Updater.shared.available != nil
     }
 
@@ -379,11 +376,45 @@ private struct SecondaryClickCatcher: NSViewRepresentable {
     }
 }
 
+/// Keep long lists of profiles from pushing settings off the screen.
+private struct VPNRows: View {
+    let vpns: [VPNStatus]
+    let focus: PanelNavigator.Zone?
+    let open: (String) -> Void
+
+    var body: some View {
+        if vpns.count <= 4 {
+            rows
+        } else {
+            ScrollViewReader { proxy in
+                ScrollView { rows }
+                    .frame(height: 168)
+                    .contentMargins(.horizontal, 6, for: .scrollContent)
+                    .padding(.horizontal, -6)
+                    .onChange(of: focusedIndex, initial: true) { _, index in
+                        if let index { proxy.scrollTo(vpns[index].id) }
+                    }
+            }
+        }
+    }
+
+    // A connection change can move the focused profile to a different part of the list.
+    private var focusedIndex: Int? { vpns.firstIndex { focus == .vpn($0.id) } }
+
+    private var rows: some View {
+        VStack(spacing: 4) {
+            ForEach(vpns) { vpn in
+                VPNRow(vpn: vpn, isFocused: focus == .vpn(vpn.id)) { open(vpn.id) }
+            }
+        }
+    }
+}
+
 /// Whether a VPN is on, and a click away from the VPN app's menu, so its own icon can
 /// stay in the cubby.
 private struct VPNRow: View {
     let vpn: VPNStatus
-    let canOpen: Bool
+    private var canOpen: Bool { vpn.appBundleID != nil }
     let isFocused: Bool
     let open: () -> Void
 

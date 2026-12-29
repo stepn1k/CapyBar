@@ -35,13 +35,23 @@ private func networkSnapshotTests() {
     store["Setup:/Network/Service/APP/VPN"] = ["NEProviderBundleIdentifier": "toggle.vpn.extension-tunnel"]
     store["Setup:/Network/Service/OFF"]?["__INACTIVE__"] = 1
 
-    let snapshot = NetworkWatch.snapshot(
-        value: { store[$0] },
-        keys: { pattern in
-            guard let regex = try? Regex(pattern) else { return [] }
-            return store.keys.filter { $0.wholeMatch(of: regex) != nil }
-        },
-        isConnected: { $0 == "APP" })
+    // Every key the snapshot reads must be one the watch is notified about.
+    var read: Set<String> = []
+    func snapshotFromStore() -> NetworkSnapshot {
+        NetworkWatch.snapshot(
+            value: { key in
+                read.insert(key)
+                return store[key]
+            },
+            keys: { pattern in
+                guard let regex = try? Regex(pattern) else { return [] }
+                let found = store.keys.filter { $0.wholeMatch(of: regex) != nil }
+                read.formUnion(found)
+                return found
+            },
+            isConnected: { $0 == "APP" })
+    }
+    let snapshot = snapshotFromStore()
 
     check(snapshot.primaryInterface == "utun4", "the default route's interface is read")
     check(
@@ -52,7 +62,8 @@ private func networkSnapshotTests() {
         "VPN services only, in System Settings order, then the rest by ID; inactive ones skipped")
     check(
         snapshot.services.first { $0.name == "Toggle VPN" }
-            == VPNService(name: "Toggle VPN", providerBundleID: "toggle.vpn.extension-tunnel", isConnected: true),
+            == VPNService(
+                id: "APP", name: "Toggle VPN", providerBundleID: "toggle.vpn.extension-tunnel", isConnected: true),
         "a VPN app's service has its extension and connection state")
     check(
         snapshot.services.filter(\.isConnected).count == 1 && snapshot.services.allSatisfy { $0.name != "DSL" },
@@ -61,21 +72,29 @@ private func networkSnapshotTests() {
         NetworkWatch.snapshot(value: { _ in nil }, keys: { _ in [] }, isConnected: { _ in true }) == NetworkSnapshot(),
         "an empty store gives an empty snapshot")
 
-    // Every key the snapshot reads must be one the watch is notified about, or a change
-    // to it (reordering services in System Settings, say) would not update the VPN shown.
-    var read: Set<String> = []
-    _ = NetworkWatch.snapshot(
-        value: { key in
-            read.insert(key)
-            return store[key]
-        },
-        keys: { pattern in
-            guard let regex = try? Regex(pattern) else { return [] }
-            let found = store.keys.filter { $0.wholeMatch(of: regex) != nil }
-            read.formUnion(found)
-            return found
-        },
-        isConnected: { _ in false })
+    let ciscoKey = "State:/Network/Service/com.cisco.anyconnect/IPv4"
+    store[ciscoKey] = ["InterfaceName": "utun6", "Addresses": ["10.0.0.9"]]
+    let rows = VPNStatus.evaluate(snapshotFromStore()) { $0 == "com.cisco.secureclient.gui" || $0 == "toggle.vpn" }
+    check(
+        rows.filter(\.isConnected).map(\.name) == ["Toggle VPN", "Cisco Secure Client"]
+            && rows.first { $0.name == "Cisco Secure Client" }?.appBundleID == "com.cisco.secureclient.gui",
+        "a state-only Cisco tunnel appears alongside an active profile and opens its own app")
+    store["State:/Network/Service/APP/IPv4"] = store[ciscoKey]
+    check(snapshotFromStore() == snapshot, "a tunnel already represented by a profile appears once")
+    store["State:/Network/Service/APP/IPv4"] = nil
+    store["State:/Network/Service/IKE/IPv4"] = store[ciscoKey]
+    let active = VPNStatus.evaluate(snapshotFromStore()) { _ in false }.filter(\.isConnected)
+    check(
+        active.map(\.id) == ["APP", "com.cisco.anyconnect"] && active.last?.appBundleID == nil,
+        "a disconnected profile's stale interface doesn't hide Cisco, even without its app")
+    store["State:/Network/Service/IKE/IPv4"] = nil
+    store[ciscoKey] = ["InterfaceName": "en0", "Addresses": ["10.0.0.9"]]
+    check(snapshotFromStore() == snapshot, "a physical interface isn't a Cisco tunnel")
+    store[ciscoKey] = ["InterfaceName": "utun6", "Addresses": ["169.254.1.1"]]
+    check(snapshotFromStore() == snapshot, "a link-local address alone doesn't count")
+    store[ciscoKey] = nil
+    check(snapshotFromStore() == snapshot, "the Cisco row goes away when its state goes away")
+
     let watched = NetworkWatch.patterns.compactMap { try? Regex($0) }
     let unwatched = read.filter { key in !watched.contains { key.wholeMatch(of: $0) != nil } }
     check(
@@ -88,93 +107,95 @@ func vpnTests() {
     section("VPN status")
     let installed: Set<String> = ["toggle.vpn", "com.wireguard.macos"]
     let isApp = { installed.contains($0) }
-    func evaluate(_ network: NetworkSnapshot) -> VPNStatus? { VPNStatus.evaluate(network, isApp: isApp) }
+    func evaluate(_ network: NetworkSnapshot) -> [VPNStatus] { VPNStatus.evaluate(network, isApp: isApp) }
 
     let toggle = VPNService(
-        name: "Toggle VPN", providerBundleID: "toggle.vpn.extension-tunnel", isConnected: false)
+        id: "APP", name: "Toggle VPN", providerBundleID: "toggle.vpn.extension-tunnel", isConnected: false)
     var toggleOn = toggle
     toggleOn.isConnected = true
     let wifi = NetworkSnapshot(primaryInterface: "en0", ipv4: ["en0": ["192.168.1.5"]])
 
-    check(evaluate(wifi) == nil, "no VPN set up and no tunnel: nothing to show")
+    check(evaluate(wifi).isEmpty, "no VPN set up and no tunnel: nothing to show")
 
     // macOS keeps idle utuns with link-local IPv6 only; they must not count.
     var idle = wifi
     idle.ipv4["utun0"] = []
     idle.ipv4["utun1"] = ["169.254.3.4"]
-    check(evaluate(idle) == nil, "idle system tunnels are not a VPN")
+    check(evaluate(idle).isEmpty, "idle system tunnels are not a VPN")
 
     var off = wifi
     off.services = [toggle]
-    check(
-        evaluate(off) == VPNStatus(isConnected: false, name: "Toggle VPN", appBundleID: "toggle.vpn"),
-        "a VPN set up but off is shown as off, with its app")
+    let offRow = VPNStatus(id: "APP", isConnected: false, name: "Toggle VPN", appBundleID: "toggle.vpn")
+    check(evaluate(off) == [offRow], "a VPN set up but off is shown as off, with its app")
 
     var on = off
     on.services = [toggleOn]
     on.primaryInterface = "utun4"
     on.ipv4["utun4"] = ["10.5.153.254"]
-    check(
-        evaluate(on) == VPNStatus(isConnected: true, name: "Toggle VPN", appBundleID: "toggle.vpn"),
-        "a connected VPN is shown with its name and app")
+    var onRow = offRow
+    onRow.isConnected = true
+    check(evaluate(on) == [onRow], "a connected VPN appears once with its name and app")
 
     var reportedOnly = off
     reportedOnly.services = [toggleOn]
     check(
-        evaluate(reportedOnly)?.isConnected == true,
+        evaluate(reportedOnly) == [onRow],
         "connected as System Settings says, even before a tunnel shows")
 
     var split = wifi
     split.ipv4["utun3"] = ["100.64.0.7"]
+    let unnamed = VPNStatus(id: "unnamed", isConnected: true, name: VPNStatus.unnamed)
     check(
-        evaluate(split) == VPNStatus(isConnected: true, name: VPNStatus.unnamed),
+        evaluate(split) == [unnamed],
         "a tunnel with a real address is a VPN, also when it isn't the default route")
 
     var full = wifi
     full.primaryInterface = "ppp0"
-    check(evaluate(full)?.isConnected == true, "a tunnel carrying the default route is a VPN")
+    check(evaluate(full) == [unnamed], "a tunnel carrying the default route is a VPN")
 
     var tunnelAndOff = split
     tunnelAndOff.services = [toggle]
     check(
-        evaluate(tunnelAndOff) == VPNStatus(isConnected: true, name: VPNStatus.unnamed),
-        "a tunnel nobody set up wins over a VPN that is off")
+        evaluate(tunnelAndOff) == [unnamed, offRow],
+        "a tunnel nobody set up still leaves disconnected VPNs in the panel")
 
-    let builtIn = VPNService(name: "Office", isConnected: false)
+    let builtIn = VPNService(id: "IKE", name: "Office", isConnected: false)
+    let office = VPNStatus(id: "IKE", isConnected: false, name: "Office")
     var two = wifi
     two.services = [builtIn, toggle]
     check(
-        evaluate(two)?.name == "Toggle VPN", "with every VPN off, one whose app can open a menu goes first")
+        evaluate(two) == [office, offRow], "with every VPN off, both stay in System Settings order")
     two.services = [builtIn]
     check(
-        evaluate(two) == VPNStatus(isConnected: false, name: "Office"), "a built-in VPN has no app to open")
+        evaluate(two) == [office], "a built-in VPN has no app to open")
 
-    let missing = VPNService(name: "Gone", providerBundleID: "com.deleted.app.tunnel", isConnected: false)
+    let missing = VPNService(id: "GONE", name: "Gone", providerBundleID: "com.deleted.app.tunnel", isConnected: false)
     var deleted = wifi
     deleted.services = [missing]
-    check(evaluate(deleted)?.appBundleID == nil, "a VPN whose app was deleted has no app to open")
+    check(evaluate(deleted) == [VPNStatus(id: "GONE", isConnected: false, name: "Gone")], "a deleted app can't open")
 
-    let work = VPNService(name: "Work", providerBundleID: "com.unknown.vpn.tunnel", isConnected: true)
+    let work = VPNService(id: "WORK", name: "Work", providerBundleID: "com.unknown.vpn.tunnel", isConnected: true)
+    let workRow = VPNStatus(id: "WORK", isConnected: true, name: "Work")
     var both = wifi
-    both.services = [work, toggleOn]
+    both.services = [builtIn, work, toggleOn]
     check(
-        evaluate(both)?.name == "Work", "with two VPNs connected, the first in System Settings order is shown")
+        evaluate(both) == [workRow, onRow, office], "both connected VPNs come before disconnected profiles")
     both.services = [work]
     check(
-        evaluate(both) == VPNStatus(isConnected: true, name: "Work"),
+        evaluate(both) == [workRow],
         "a connected VPN whose app isn't installed is shown without an app")
 
     for interface in ["wg0", "tap1", "ipsec0"] {
         var tunnel = wifi
         tunnel.ipv4[interface] = ["10.0.0.2"]
-        check(evaluate(tunnel)?.isConnected == true, "a \(interface) tunnel with an address is a VPN")
+        check(evaluate(tunnel) == [unnamed], "a \(interface) tunnel with an address is a VPN")
     }
     var loopback = wifi
     loopback.ipv4["utun2"] = ["127.0.0.1"]
-    check(evaluate(loopback) == nil, "a tunnel with a loopback address only is not a VPN")
+    check(evaluate(loopback).isEmpty, "a tunnel with a loopback address only is not a VPN")
     var bridge = wifi
     bridge.ipv4["bridge100"] = ["192.168.64.1"]
-    check(evaluate(bridge) == nil, "a virtual machine's bridge is not a VPN")
+    check(evaluate(bridge).isEmpty, "a virtual machine's bridge is not a VPN")
 
     section("VPN services from System Configuration")
     networkSnapshotTests()
